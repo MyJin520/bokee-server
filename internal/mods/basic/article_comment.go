@@ -16,3 +16,23 @@ type ArticleComment struct {
 	Images          datatypes.JSONSlice[string] `gorm:"type:json;comment:图片地址列表"`
 	LikeCount       int                         `gorm:"default:0;comment:点赞数"`
 }
+
+// TableName 自定义表名
+func (ArticleComment) TableName() string {
+	return "article_comments"
+}
+
+// NewArticleComment 构造函数
+// images：字符串切片，图片链接数组
+func NewArticleComment(articleID, userID, articleAuthorID, rootID, parentID, replyToUserID uint, content string, images []string) *ArticleComment {
+	return &ArticleComment{
+		ArticleID:       articleID,
+		UserID:          userID,
+		ArticleAuthorID: articleAuthorID,
+		RootID:          rootID,
+		ParentID:        parentID,
+		ReplyToUserID:   replyToUserID,
+		Content:         content,
+		Images:          images,
+	}
+}

@@ -3,7 +3,6 @@ package routex
 import (
 	"bokee/global"
 	"bokee/pkg/verifyx"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -101,7 +100,7 @@ func BindCheckStruct(c *gin.Context, req any) error {
 	}
 	if errMsg := verifyx.CheckStruct(req); errMsg != "" {
 		global.Log.Error("请求参数校验失败", zap.String("errMsg", errMsg))
-		return errors.New(errMsg)
+		return fmt.Errorf("%s", errMsg)
 	}
 	return nil
 }

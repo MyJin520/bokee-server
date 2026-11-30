@@ -32,6 +32,7 @@ func Routers() *gin.Engine {
 	InitRoleRouter(privateGroup)
 	InitUserActionRouter(privateGroup)
 	InitArticleRouter(publicGroup, privateGroup)
+	InitArticleCommentRouter(publicGroup, privateGroup)
 	InitFeedbackRouter(privateGroup)
 	InitFileRouter(privateGroup)
 	InitConversationRouter(privateGroup)
