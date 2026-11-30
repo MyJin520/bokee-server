@@ -34,6 +34,7 @@ func migrateTable() {
 		&basic.FeedbackReply{},
 		&basic.Conversation{},
 		&basic.IMMessage{},
+		&basic.ArticleComment{},
 	)
 	if err != nil {
 		panic("数据库迁移失败: " + err.Error())
