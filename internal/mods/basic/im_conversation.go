@@ -9,14 +9,14 @@ const (
 
 type Conversation struct {
 	BaseModel
-	UserAID         uint       `gorm:"not null;uniqueIndex:uk_conv_pair,priority:1;comment:A端用户ID（较小ID）"`
-	UserBID         uint       `gorm:"not null;uniqueIndex:uk_conv_pair,priority:2;comment:B端用户ID（较大ID）"`
+	UserAID         uint       `gorm:"not null;uniqueIndex:uk_conv_pair,priority:1;index:idx_conv_a_last,priority:1;comment:A端用户ID（较小ID）"`
+	UserBID         uint       `gorm:"not null;uniqueIndex:uk_conv_pair,priority:2;index:idx_conv_b_last,priority:1;comment:B端用户ID（较大ID）"`
 	InitiatorID     uint       `gorm:"not null;comment:会话发起人ID"`
 	Status          string     `gorm:"size:20;not null;default:stranger;comment:会话状态(stranger/unlocked)"`
-	UnlockedAt      *time.Time `gorm:"comment:解锁时间"`
+	UnlockedAt      *time.Time `gorm:"default:null;comment:解锁时间"`
 	InitiatorSent   int        `gorm:"not null;default:0;comment:陌生阶段发起人已发送条数"`
 	LastMessageID   uint       `gorm:"not null;default:0;comment:最后一条消息ID"`
-	LastMessageAt   *time.Time `gorm:"comment:最后消息时间；未发过快信时为 NULL，避免 MySQL 严格模式写入零值时间失败"`
+	LastMessageAt   *time.Time `gorm:"default:null;index:idx_conv_a_last,priority:2;index:idx_conv_b_last,priority:2;comment:最后消息时间"`
 	UserALastReadID uint       `gorm:"not null;default:0;comment:A端已读消息游标"`
 	UserBLastReadID uint       `gorm:"not null;default:0;comment:B端已读消息游标"`
 	UserAUnread     int        `gorm:"not null;default:0;comment:A端未读消息数"`
@@ -44,7 +44,7 @@ func CanonicalPair(u1, u2 uint) (uint, uint) {
 	return u2, u1
 }
 
-// MarkUnlocked 本地标记会话已解锁（数据库状态由调用方在同一事务/更新中落库）
+// MarkUnlocked 本地标记会话已解锁
 func (c *Conversation) MarkUnlocked(at time.Time) {
 	c.Status = ConversationStatusUnlocked
 	c.UnlockedAt = &at

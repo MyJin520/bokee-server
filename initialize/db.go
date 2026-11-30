@@ -1,13 +1,14 @@
 package initialize
 
 import (
+	"fmt"
+
 	"bokee/config"
 	"bokee/global"
 	"bokee/internal/mods/basic"
 	"bokee/pkg/cryptox/hash"
 	db "bokee/pkg/gormx"
 	"bokee/pkg/randx"
-	"fmt"
 
 	"go.uber.org/zap"
 )
@@ -18,7 +19,6 @@ func initDb(cfg *config.Config) {
 		panic("数据库初始化失败: " + err.Error())
 	}
 	migrateTable()
-	ensureIMIndexes()
 	initRolesAndUser()
 }
 
@@ -39,31 +39,7 @@ func migrateTable() {
 	if err != nil {
 		panic("数据库迁移失败: " + err.Error())
 	}
-}
-
-// ensureIMIndexes 创建私信模块复合索引（AutoMigrate 只负责建表）
-func ensureIMIndexes() {
-	indexes := []struct {
-		table   string
-		name    string
-		columns string
-	}{
-		{"conversations", "idx_conv_a_last", "user_a_id, last_message_at"},
-		{"conversations", "idx_conv_b_last", "user_b_id, last_message_at"},
-		{"im_messages", "idx_msg_conv", "conversation_id, id"},
-		{"im_messages", "idx_msg_conv_sender", "conversation_id, sender_id, id"},
-		{"im_messages", "idx_msg_sender", "sender_id, id"},
-		{"im_messages", "idx_msg_receiver", "receiver_id, id"},
-	}
-	for _, idx := range indexes {
-		if global.DB.Migrator().HasIndex(idx.table, idx.name) {
-			continue
-		}
-		ddl := fmt.Sprintf("CREATE INDEX %s ON %s (%s)", idx.name, idx.table, idx.columns)
-		if err := global.DB.Exec(ddl).Error; err != nil {
-			global.Log.Warn("创建私信索引失败", zap.String("index", idx.name), zap.Error(err))
-		}
-	}
+	global.Log.Info("数据库表结构迁移完成")
 }
 
 // 初始化内置角色与超级管理员：每次启动都会确保内置角色存在，并为历史无角色用户补授普通用户角色
@@ -82,7 +58,7 @@ func initRolesAndUser() {
 	// 2. 首次启动（用户表为空）时创建超级管理员
 	var userCount int64
 	if err := global.DB.Model(&basic.User{}).Count(&userCount).Error; err != nil {
-		global.Log.Warn(fmt.Sprintf("检查用户表是否为空时出错: %v", err))
+		global.Log.Warn("检查用户表是否为空时出错", zap.Error(err))
 		return
 	}
 	if userCount == 0 {
@@ -108,7 +84,7 @@ func initRolesAndUser() {
 
 		global.Log.Info(fmt.Sprintf("✅ 初始化完成：已创建超级管理员账户（%s）并关联超级管理员角色", newUser.Name))
 		if randomPwd {
-			global.Log.Info(fmt.Sprintf("未配置 default-admin-password，已自动生成随机密码: %s，请登录后立即修改", defaultPwd))
+			global.Log.Warn(fmt.Sprintf("⚠️ 未配置 default-admin-password，已自动生成随机密码: %s，请登录后立即修改", defaultPwd))
 		}
 		return
 	}
