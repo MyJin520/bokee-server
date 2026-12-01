@@ -22,8 +22,6 @@ func (ArticleComment) TableName() string {
 	return "article_comments"
 }
 
-// NewArticleComment 构造函数
-// images：字符串切片，图片链接数组
 func NewArticleComment(articleID, userID, articleAuthorID, rootID, parentID, replyToUserID uint, content string, images []string) *ArticleComment {
 	return &ArticleComment{
 		ArticleID:       articleID,
