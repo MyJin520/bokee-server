@@ -5,17 +5,17 @@ import (
 	"bokee/internal/mods/basic"
 	"bokee/internal/mods/request"
 	"bokee/internal/mods/response"
+	"context"
 	"fmt"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
 
 type ArticleCommentService struct{}
 
-func (s *ArticleCommentService) Create(ctx *gin.Context, req request.CreateArticleCommentReq, cruID uint) (*response.ArticleCommentCreateResp, error) {
-	if cruID <= 0 {
+func (s *ArticleCommentService) Create(ctx context.Context, req request.CreateArticleCommentReq, userID uint) (*response.ArticleCommentCreateResp, error) {
+	if userID <= 0 {
 		return nil, fmt.Errorf("请登录后重试")
 	}
 	content := strings.TrimSpace(req.Content)
@@ -54,11 +54,11 @@ func (s *ArticleCommentService) Create(ctx *gin.Context, req request.CreateArtic
 		replyToUserID = parent.UserID
 	}
 	// 入库
-	comment := basic.NewArticleComment(req.ArticleID, cruID, article.UserID, rootID, req.ParentID, replyToUserID, content, req.Images)
+	comment := basic.NewArticleComment(req.ArticleID, userID, article.UserID, rootID, req.ParentID, replyToUserID, content, req.Images)
 	if err := global.DB.WithContext(ctx).Create(comment).Error; err != nil {
-		global.Log.Error("发表评论失败", zap.Error(err), zap.Uint("articleID", req.ArticleID), zap.Uint("userID", cruID))
+		global.Log.Error("发表评论失败", zap.Error(err), zap.Uint("articleID", req.ArticleID), zap.Uint("userID", userID))
 		return nil, fmt.Errorf("评论失败，请稍后重试")
 	}
-	global.Log.Info("发表评论成功", zap.Uint("commentID", comment.ID), zap.Uint("userID", cruID))
+	global.Log.Info("发表评论成功", zap.Uint("commentID", comment.ID), zap.Uint("userID", userID))
 	return response.NewArticleCommentCreateResp(comment.ID, rootID), nil
 }

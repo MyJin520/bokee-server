@@ -20,8 +20,8 @@ func (a *ArticleCommentApi) Create(c *gin.Context) {
 		response.FailWithRequest(err.Error(), c)
 		return
 	}
-	cruID, _ := middleware.GetUserIDFromContext(c)
-	resp, err := articleCommentService.Create(c, req, cruID)
+	userID, _ := middleware.GetUserIDFromContext(c)
+	resp, err := articleCommentService.Create(c.Request.Context(), req, userID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
