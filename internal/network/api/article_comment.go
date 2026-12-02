@@ -30,7 +30,18 @@ func (a *ArticleCommentApi) Create(c *gin.Context) {
 }
 
 func (a *ArticleCommentApi) Delete(c *gin.Context) {
-
+	commentID, err := routex.QueryUint(c, "id")
+	if err != nil {
+		response.FailWithRequest(err.Error(), c)
+		return
+	}
+	userID, _ := middleware.GetUserIDFromContext(c)
+	isAdmin := middleware.IsSuperAdmin(c)
+	if err := articleCommentService.Delete(c.Request.Context(), commentID, userID, isAdmin); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithMessage("评论删除成功", c)
 }
 
 func (a *ArticleCommentApi) List(c *gin.Context) {

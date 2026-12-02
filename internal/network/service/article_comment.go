@@ -62,3 +62,40 @@ func (s *ArticleCommentService) Create(ctx context.Context, req request.CreateAr
 	global.Log.Info("发表评论成功", zap.Uint("commentID", comment.ID), zap.Uint("userID", userID))
 	return response.NewArticleCommentCreateResp(comment.ID, rootID), nil
 }
+
+func (s *ArticleCommentService) Delete(ctx context.Context, commentID, userID uint, isAdmin bool) error {
+	if userID == 0 {
+		return fmt.Errorf("请登录后重试")
+	}
+
+	var comment basic.ArticleComment
+	err := global.DB.WithContext(ctx).Where("id = ?", commentID).First(&comment).Error
+	if err != nil {
+		global.Log.Error("删除评论失败：", zap.Error(err), zap.Uint("commentID", commentID))
+		return fmt.Errorf("删除失败，请稍后重试")
+	}
+
+	// 权限：超管 / 评论人本人 / 文章作者，任一满足即可
+	canDelete := isAdmin || comment.UserID == userID || comment.ArticleAuthorID == userID
+	if !canDelete {
+		global.Log.Warn("删除评论失败：无权限",
+			zap.Uint("commentID", commentID), zap.Uint("userID", userID),
+			zap.Uint("commentAuthor", comment.UserID), zap.Uint("articleAuthor", comment.ArticleAuthorID))
+		return fmt.Errorf("无此操作权限")
+	}
+
+	// 软删除：只删这一条，后代保留
+	result := global.DB.WithContext(ctx).Where("id = ?", commentID).Delete(&basic.ArticleComment{})
+	if result.Error != nil {
+		global.Log.Error("删除评论失败", zap.Error(result.Error), zap.Uint("commentID", commentID))
+		return fmt.Errorf("删除失败，请稍后重试")
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("评论不存在或已被删除")
+	}
+
+	global.Log.Info("删除评论成功",
+		zap.Uint("commentID", commentID), zap.Uint("userID", userID),
+		zap.Uint("rootID", comment.RootID), zap.Bool("isAdmin", isAdmin))
+	return nil
+}
