@@ -21,7 +21,7 @@ func (a *ArticleApi) Create(c *gin.Context) {
 		return
 	}
 	userId, _ := middleware.GetUserIDFromContext(c)
-	err := articleService.Create(req, userId)
+	err := articleService.Create(c.Request.Context(), req, userId)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -81,7 +81,7 @@ func (a *ArticleApi) ListByUser(c *gin.Context) {
 		return
 	}
 	req.Normalize()
-	articleList, total, err := articleService.ListByUser(req.UserID, req.PageReq)
+	articleList, total, err := articleService.ListByUser(c.Request.Context(), req.UserID, req.PageReq)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -95,7 +95,7 @@ func (a *ArticleApi) List(c *gin.Context) {
 		response.FailWithRequest(err.Error(), c)
 		return
 	}
-	articleList, total, err := articleService.List(req)
+	articleList, total, err := articleService.List(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
