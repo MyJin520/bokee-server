@@ -1,7 +1,8 @@
 package initialize
 
 import (
-	"fmt"
+	"context"
+	"time"
 
 	"bokee/config"
 	"bokee/global"
@@ -13,18 +14,25 @@ import (
 	"go.uber.org/zap"
 )
 
+// initTimeout 初始化阶段的整体超时，避免数据库不可用时卡死启动流程
+const initTimeout = 30 * time.Second
+
 func initDb(cfg *config.Config) {
-	err := db.InitDB(cfg)
-	if err != nil {
+	if err := db.InitDB(cfg); err != nil {
+		global.Log.Error("数据库初始化失败", zap.Error(err))
 		panic("数据库初始化失败: " + err.Error())
 	}
-	migrateTable()
-	initRolesAndUser()
+
+	ctx, cancel := context.WithTimeout(context.Background(), initTimeout)
+	defer cancel()
+
+	migrateTable(ctx)
+	initRolesAndUser(ctx)
 }
 
-// 迁移表结构
-func migrateTable() {
-	err := global.DB.AutoMigrate(
+// migrateTable 迁移表结构
+func migrateTable(ctx context.Context) {
+	err := global.DB.WithContext(ctx).AutoMigrate(
 		&basic.User{},
 		&basic.Role{},
 		&basic.Article{},
@@ -37,57 +45,61 @@ func migrateTable() {
 		&basic.ArticleComment{},
 	)
 	if err != nil {
+		global.Log.Error("数据库表结构迁移失败", zap.Error(err))
 		panic("数据库迁移失败: " + err.Error())
 	}
 	global.Log.Info("数据库表结构迁移完成")
 }
 
-// 初始化内置角色与超级管理员：每次启动都会确保内置角色存在，并为历史无角色用户补授普通用户角色
-func initRolesAndUser() {
-	// 1. 确保内置角色存在（超级管理员、普通用户）
-	adminRole := basic.NewRole("超级管理员", uint(global.SuperRoleCode), 1, "normal", "系统内置超级管理员角色")
-	if err := global.DB.Where("code = ?", adminRole.Code).FirstOrCreate(adminRole).Error; err != nil {
-		panic("初始化超级管理员角色失败: " + err.Error())
+// mustEnsureRole 按 code 幂等确保内置角色存在（不存在则创建），失败即中止启动
+func mustEnsureRole(ctx context.Context, code uint, name string, sort int, remark string) basic.Role {
+	role := basic.NewRole(name, code, sort, "normal", remark)
+	if err := global.DB.WithContext(ctx).Where("code = ?", code).FirstOrCreate(role).Error; err != nil {
+		global.Log.Error("初始化内置角色失败", zap.Uint("code", code), zap.String("name", name), zap.Error(err))
+		panic("初始化内置角色失败: " + err.Error())
 	}
+	return *role
+}
 
-	userRole := basic.NewRole("普通用户", uint(global.UserRoleCode), 2, "normal", "注册用户默认角色，拥有账户自助与个人文章管理权限")
-	if err := global.DB.Where("code = ?", userRole.Code).FirstOrCreate(userRole).Error; err != nil {
-		panic("初始化普通用户角色失败: " + err.Error())
-	}
+// initRolesAndUser 初始化内置角色与超级管理员：每次启动确保内置角色存在，用户表为空时创建超级管理员
+func initRolesAndUser(ctx context.Context) {
+	// 1. 内置角色：按 code 幂等创建
+	adminRole := mustEnsureRole(ctx, uint(global.SuperRoleCode), "超级管理员", 1, "系统内置超级管理员角色")
+	mustEnsureRole(ctx, uint(global.UserRoleCode), "普通用户", 2, "注册用户默认角色，拥有账户自助与个人文章管理权限")
 
-	// 2. 首次启动（用户表为空）时创建超级管理员
+	// 2. 用户表非空直接跳过
 	var userCount int64
-	if err := global.DB.Model(&basic.User{}).Count(&userCount).Error; err != nil {
-		global.Log.Error("检查用户表是否为空时出错", zap.Error(err))
+	if err := global.DB.WithContext(ctx).Model(&basic.User{}).Count(&userCount).Error; err != nil {
+		global.Log.Error("检查用户表是否为空时出错，跳过超级管理员初始化", zap.Error(err))
 		return
 	}
-	if userCount == 0 {
-		global.Log.Info("检测到空用户表，开始初始化超级管理员...")
-
-		defaultPwd := global.Config.System.DefaultAdminPassword
-		randomPwd := defaultPwd == ""
-		if randomPwd {
-			defaultPwd = randx.RandomDigitCode(10)
-		}
-
-		password, err := hash.GeneratePassword(defaultPwd)
-		if err != nil {
-			panic("密码加密失败: " + err.Error())
-		}
-
-		newUser := basic.NewUser("superAdmin", password, "", "", "", "")
-		newUser.Roles = []basic.Role{*adminRole}
-
-		if err := global.DB.Create(newUser).Error; err != nil {
-			panic("初始化超级管理员失败: " + err.Error())
-		}
-
-		global.Log.Info(fmt.Sprintf("✅ 初始化完成：已创建超级管理员账户（%s）并关联超级管理员角色", newUser.Name))
-		if randomPwd {
-			global.Log.Info(fmt.Sprintf("⚠️ 未配置 default-admin-password，已自动生成随机密码: %s，请登录后立即修改", defaultPwd))
-		}
+	if userCount > 0 {
+		global.Log.Info("用户表非空，跳过超级管理员初始化", zap.Int64("userCount", userCount))
 		return
 	}
 
-	global.Log.Info("用户表非空，跳过超级管理员初始化")
+	// 3. 首次启动：创建超级管理员
+	pwd := global.Config.System.DefaultAdminPassword
+	generated := pwd == ""
+	if generated {
+		pwd = randx.RandomDigitCode(10)
+	}
+
+	hashed, err := hash.GeneratePassword(pwd)
+	if err != nil {
+		global.Log.Error("初始化超级管理员失败：密码加密异常", zap.Error(err))
+		panic("密码加密失败: " + err.Error())
+	}
+
+	newUser := basic.NewUser("superAdmin", hashed, "", "", "", "")
+	newUser.Roles = []basic.Role{adminRole}
+	if err := global.DB.WithContext(ctx).Create(newUser).Error; err != nil {
+		global.Log.Error("初始化超级管理员失败", zap.Error(err))
+		panic("初始化超级管理员失败: " + err.Error())
+	}
+
+	global.Log.Info("初始化完成：已创建超级管理员账户并关联超级管理员角色", zap.String("username", newUser.Name))
+	if generated {
+		global.Log.Info("未配置 default-admin-password，已自动生成随机密码，请登录后立即修改", zap.String("password", pwd))
+	}
 }
