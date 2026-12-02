@@ -125,7 +125,7 @@ func (u *UserApi) List(c *gin.Context) {
 		return
 	}
 	req.Normalize()
-	users, total, err := userService.List(req)
+	users, total, err := userService.List(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -140,7 +140,7 @@ func (u *UserApi) FindUsers(c *gin.Context) {
 		return
 	}
 	req.Normalize()
-	users, total, err := userService.FindUsers(req)
+	users, total, err := userService.FindUsers(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

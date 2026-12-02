@@ -71,7 +71,7 @@ func (s *UserService) Create(ctx context.Context, req request.UserCreateReq) err
 	// 唯一性校验：空值不参与匹配
 	if req.Phone != "" || req.Email != "" {
 		var count int64
-		err := userContactQuery(global.DB.Model(&basic.User{}), req.Phone, req.Email).Count(&count).Error
+		err := userContactQuery(global.DB.WithContext(ctx).Model(&basic.User{}), req.Phone, req.Email).Count(&count).Error
 		if err != nil {
 			global.Log.Error("注册唯一性校验失败", zap.Error(err))
 			return fmt.Errorf("注册失败，请稍后重试")
@@ -92,16 +92,17 @@ func (s *UserService) Create(ctx context.Context, req request.UserCreateReq) err
 
 	// 新用户绑定普通用户默认角色；角色缺失时不阻断注册，仅记录日志
 	var defaultRole basic.Role
-	if err := global.DB.Where("code = ?", global.UserRoleCode).First(&defaultRole).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Where("code = ?", global.UserRoleCode).First(&defaultRole).Error; err != nil {
 		global.Log.Error("查询普通用户默认角色失败，新用户将暂无角色", zap.Error(err))
 	} else {
 		user.Roles = []basic.Role{defaultRole}
 	}
 
-	if err := global.DB.Create(user).Error; err != nil {
-		global.Log.Error("注册失败", zap.Error(err))
+	if err := global.DB.WithContext(ctx).Create(user).Error; err != nil {
+		global.Log.Error("注册失败", zap.Error(err), zap.String("username", req.Name))
 		return fmt.Errorf("注册失败，请稍后重试")
 	}
+	global.Log.Info("用户注册成功", zap.Uint("userID", user.ID), zap.String("username", user.Name))
 	return nil
 }
 
@@ -113,8 +114,8 @@ func (s *UserService) Login(ctx context.Context, req request.UserLoginReq) (*res
 	}
 
 	var user basic.User
-	err := global.DB.Select("id", "password", "name", "status", "avatar", "email", "phone").Preload("Roles").
-		Where("name = ?", req.Name).First(&user).Error
+	err := global.DB.WithContext(ctx).Select("id", "password", "name", "status", "avatar", "email", "phone").
+		Preload("Roles").Where("name = ?", req.Name).First(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			global.Log.Warn("登录失败：用户名不存在", zap.String("username", req.Name))
@@ -148,6 +149,7 @@ func (s *UserService) Login(ctx context.Context, req request.UserLoginReq) (*res
 		return nil, fmt.Errorf("登录失败，请稍后重试")
 	}
 
+	global.Log.Info("用户登录成功", zap.Uint("userID", user.ID), zap.String("username", user.Name))
 	return response.NewJwtResp(token, user), nil
 }
 
@@ -171,7 +173,7 @@ func (s *UserService) Update(ctx context.Context, req request.UserUpdateReq, uid
 	// 手机号/邮箱唯一性校验：仅当本次更新携带非空手机号或邮箱时执行，排除自身
 	if checkPhone != "" || checkEmail != "" {
 		var duplicateCount int64
-		err := userContactQuery(global.DB.Model(&basic.User{}).Where("id != ?", uid), checkPhone, checkEmail).
+		err := userContactQuery(global.DB.WithContext(ctx).Model(&basic.User{}).Where("id != ?", uid), checkPhone, checkEmail).
 			Count(&duplicateCount).Error
 		if err != nil {
 			global.Log.Error("更新用户唯一性校验失败", zap.Error(err), zap.Uint("userID", uid))
@@ -184,7 +186,7 @@ func (s *UserService) Update(ctx context.Context, req request.UserUpdateReq, uid
 	}
 
 	// TODO: 更新邮箱前需验证邮箱验证码
-	result := global.DB.Model(&basic.User{}).Where("id = ?", uid).Updates(updates)
+	result := global.DB.WithContext(ctx).Model(&basic.User{}).Where("id = ?", uid).Updates(updates)
 	if result.Error != nil {
 		global.Log.Error("更新用户失败", zap.Error(result.Error), zap.Uint("userID", uid))
 		return fmt.Errorf("更新用户失败，请稍后重试")
@@ -193,6 +195,7 @@ func (s *UserService) Update(ctx context.Context, req request.UserUpdateReq, uid
 		global.Log.Warn("更新用户失败：用户不存在或未做任何更改", zap.Uint("userID", uid))
 		return fmt.Errorf("用户不存在或未做任何更改")
 	}
+	global.Log.Info("更新用户资料成功", zap.Uint("userID", uid), zap.Int("fieldCount", len(updates)))
 	return nil
 }
 
@@ -232,7 +235,7 @@ func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPass
 	}
 
 	var targetUserID uint
-	err := global.DB.Transaction(func(tx *gorm.DB) error {
+	err := global.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var currentUser basic.User
 		err := tx.Where("id = ?", currentUserID).Preload("Roles").First(&currentUser).Error
 		if err != nil {
@@ -303,7 +306,7 @@ func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPass
 
 func (s *UserService) OperateRoles(ctx context.Context, req request.UserRoleBindReq) (string, error) {
 	var msg string
-	err := global.DB.Transaction(func(tx *gorm.DB) error {
+	err := global.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user basic.User
 		if err := tx.First(&user, req.UserID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -345,12 +348,13 @@ func (s *UserService) OperateRoles(ctx context.Context, req request.UserRoleBind
 		return "", err
 	}
 
+	global.Log.Info(msg, zap.Uint("userID", req.UserID), zap.String("operate", req.Operate), zap.Any("roleIDs", req.RoleIDs))
 	return msg, nil
 }
 
 // List 分页获取用户列表（返回脱敏结构，剔除密码等敏感字段）
-func (s *UserService) List(req request.UserListReq) ([]response.UserInfoResp, int64, error) {
-	query := global.DB.Model(&basic.User{})
+func (s *UserService) List(ctx context.Context, req request.UserListReq) ([]response.UserInfoResp, int64, error) {
+	query := global.DB.WithContext(ctx).Model(&basic.User{})
 
 	if req.Name != "" {
 		query = query.Where("name LIKE ?", "%"+req.Name+"%")
@@ -378,7 +382,7 @@ func (s *UserService) List(req request.UserListReq) ([]response.UserInfoResp, in
 	}
 
 	// 批量聚合当前页用户的粉丝数（一条 GROUP BY 搞定，避免 N+1）
-	followerCountMap := batchCountFollowers(modelUsers)
+	followerCountMap := batchCountFollowers(ctx, modelUsers)
 
 	users := make([]response.UserInfoResp, 0, len(modelUsers))
 	for _, user := range modelUsers {
@@ -390,7 +394,7 @@ func (s *UserService) List(req request.UserListReq) ([]response.UserInfoResp, in
 }
 
 // batchCountFollowers 批量统计一批用户的粉丝数，返回 userID -> 粉丝数 的 map
-func batchCountFollowers(users []basic.User) map[uint]int {
+func batchCountFollowers(ctx context.Context, users []basic.User) map[uint]int {
 	result := make(map[uint]int, len(users))
 	if len(users) == 0 {
 		return result
@@ -405,7 +409,7 @@ func batchCountFollowers(users []basic.User) map[uint]int {
 		Count    int
 	}
 	var rows []followerCountRow
-	err := global.DB.Model(&basic.UserAction{}).
+	err := global.DB.WithContext(ctx).Model(&basic.UserAction{}).
 		Select("target_id, COUNT(*) AS count").
 		Where("target_id IN ? AND target_type = ? AND action_type = ?", ids, "author", "follow").
 		Group("target_id").
@@ -421,33 +425,33 @@ func batchCountFollowers(users []basic.User) map[uint]int {
 }
 
 // GetInfo 获取用户信息
-func (s *UserService) GetInfo(ctx context.Context, id uint) (response.UserInfoResp, error) {
+func (s *UserService) GetInfo(ctx context.Context, id uint) (*response.UserInfoResp, error) {
 	var user basic.User
-	if err := global.DB.Preload("Roles").First(&user, id).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Preload("Roles").First(&user, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			global.Log.Warn("获取用户信息失败：用户不存在", zap.Uint("userID", id))
-			return response.UserInfoResp{}, fmt.Errorf("用户不存在")
+			return nil, fmt.Errorf("用户不存在")
 		}
 		global.Log.Error("查询用户失败", zap.Error(err), zap.Uint("userID", id))
-		return response.UserInfoResp{}, fmt.Errorf("查询用户失败，请稍后重试")
+		return nil, fmt.Errorf("查询用户失败，请稍后重试")
 	}
 
 	// 查询该用户的粉丝数
 	var followersCount int64
-	global.DB.Model(&basic.UserAction{}).
+	global.DB.WithContext(ctx).Model(&basic.UserAction{}).
 		Where("target_id = ? AND target_type = ? AND action_type = ?", id, "author", "follow").
 		Count(&followersCount)
 
-	resp := *response.NewUserInfoResp(user)
+	resp := response.NewUserInfoResp(user)
 	resp.FollowersCount = int(followersCount)
 	return resp, nil
 }
 
-func (s *UserService) FindUsers(req request.UserFindReq) ([]response.UserFindResp, int64, error) {
-	query := global.DB.Model(&basic.User{})
+func (s *UserService) FindUsers(ctx context.Context, req request.UserFindReq) ([]response.UserFindResp, int64, error) {
+	query := global.DB.WithContext(ctx).Model(&basic.User{})
 
 	// 过滤超级管理员：排除绑定了超管角色（code = 1）的用户
-	superAdminUserIDs := global.DB.Table("sys_user_roles").
+	superAdminUserIDs := global.DB.WithContext(ctx).Table("sys_user_roles").
 		Select("sys_user_roles.user_id").
 		Joins("JOIN roles ON roles.id = sys_user_roles.role_id").
 		Where("roles.code = ?", global.SuperRoleCode)
@@ -471,7 +475,7 @@ func (s *UserService) FindUsers(req request.UserFindReq) ([]response.UserFindRes
 	}
 
 	// 批量聚合当前页用户的粉丝数，避免 N+1
-	followerCountMap := batchCountFollowers(users)
+	followerCountMap := batchCountFollowers(ctx, users)
 
 	resp := make([]response.UserFindResp, 0, len(users))
 	for _, user := range users {
@@ -491,7 +495,7 @@ func (s *UserService) Followers(ctx context.Context, req request.UserFollowerReq
 		total int64
 		err   error
 	)
-	err = global.DB.Model(&basic.UserAction{}).
+	err = global.DB.WithContext(ctx).Model(&basic.UserAction{}).
 		Where("target_id = ? AND target_type = ? AND action_type = ?", uid, "author", "follow").
 		Count(&total).Error
 	if err != nil {
@@ -499,7 +503,7 @@ func (s *UserService) Followers(ctx context.Context, req request.UserFollowerReq
 		return nil, 0, fmt.Errorf("查询粉丝列表失败，请稍后重试")
 	}
 	var list []response.UserFollowerResp
-	err = global.DB.Table("user_actions AS ua").
+	err = global.DB.WithContext(ctx).Table("user_actions AS ua").
 		Select("t.id AS id,t.name AS name, t.avatar AS avatar").
 		Joins("LEFT JOIN users t ON t.id = ua.user_id").
 		Where("ua.target_id = ? AND ua.target_type = ? AND ua.action_type = ?", uid, "author", "follow").
