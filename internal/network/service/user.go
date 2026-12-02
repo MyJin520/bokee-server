@@ -64,7 +64,7 @@ func (s *UserService) Create(ctx context.Context, req request.UserCreateReq) err
 	if ok, err := redisx.SetNX(ctx, cachex.Key(cachex.NSUser, "register", limitIdentity), "1", time.Minute); err != nil {
 		global.Log.Error("注册限流检查失败", zap.Error(err), zap.String("identity", limitIdentity))
 	} else if !ok {
-		global.Log.Warn("注册过于频繁", zap.String("identity", limitIdentity))
+		global.Log.Error("注册过于频繁", zap.String("identity", limitIdentity))
 		return fmt.Errorf("注册过于频繁，请稍后再试")
 	}
 
@@ -77,7 +77,7 @@ func (s *UserService) Create(ctx context.Context, req request.UserCreateReq) err
 			return fmt.Errorf("注册失败，请稍后重试")
 		}
 		if count > 0 {
-			global.Log.Warn("注册失败：手机号或邮箱已被注册", zap.String("phone", req.Phone), zap.String("email", req.Email))
+			global.Log.Error("注册失败：手机号或邮箱已被注册", zap.String("phone", req.Phone), zap.String("email", req.Email))
 			return fmt.Errorf("注册失败：手机号或邮箱已被注册")
 		}
 	}
@@ -109,7 +109,7 @@ func (s *UserService) Create(ctx context.Context, req request.UserCreateReq) err
 // Login 用户登录：内置登录防爆破（失败计数 + 锁定），Redis 异常放行不影响正常登录
 func (s *UserService) Login(ctx context.Context, req request.UserLoginReq) (*response.JwtResp, error) {
 	if remain, locked := loginLimiter.IsLocked(ctx, req.Name); locked {
-		global.Log.Warn("登录失败：账号已被锁定", zap.String("username", req.Name))
+		global.Log.Error("登录失败：账号已被锁定", zap.String("username", req.Name))
 		return nil, fmt.Errorf("尝试次数过多，请%d分钟后再试", int(remain.Minutes())+1)
 	}
 
@@ -118,7 +118,7 @@ func (s *UserService) Login(ctx context.Context, req request.UserLoginReq) (*res
 		Preload("Roles").Where("name = ?", req.Name).First(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("登录失败：用户名不存在", zap.String("username", req.Name))
+			global.Log.Error("登录失败：用户名不存在", zap.String("username", req.Name))
 			loginLimiter.RecordFail(ctx, req.Name)
 			return nil, fmt.Errorf("用户名或密码错误")
 		}
@@ -127,11 +127,11 @@ func (s *UserService) Login(ctx context.Context, req request.UserLoginReq) (*res
 	}
 
 	if user.Status != "normal" {
-		global.Log.Warn("账号已被禁用", zap.String("username", req.Name))
+		global.Log.Error("账号已被禁用", zap.String("username", req.Name))
 		return nil, fmt.Errorf("账号已被禁用，请联系管理员")
 	}
 	if err := hash.CompareHashAndPassword(user.Password, req.Password); err != nil {
-		global.Log.Warn("密码校验失败", zap.String("username", req.Name))
+		global.Log.Error("密码校验失败", zap.String("username", req.Name))
 		loginLimiter.RecordFail(ctx, req.Name)
 		return nil, fmt.Errorf("用户名或密码错误")
 	}
@@ -157,7 +157,7 @@ func (s *UserService) Login(ctx context.Context, req request.UserLoginReq) (*res
 func (s *UserService) Update(ctx context.Context, req request.UserUpdateReq, uid uint) error {
 	updates := commons.StructToUpdateMap(req)
 	if len(updates) == 0 {
-		global.Log.Warn("更新用户失败：没有需要更新的字段", zap.Uint("userID", uid))
+		global.Log.Error("更新用户失败：没有需要更新的字段", zap.Uint("userID", uid))
 		return fmt.Errorf("没有需要更新的字段")
 	}
 
@@ -180,7 +180,7 @@ func (s *UserService) Update(ctx context.Context, req request.UserUpdateReq, uid
 			return fmt.Errorf("更新用户失败，请稍后重试")
 		}
 		if duplicateCount > 0 {
-			global.Log.Warn("更新用户失败：手机号或邮箱已被占用", zap.Uint("userID", uid))
+			global.Log.Error("更新用户失败：手机号或邮箱已被占用", zap.Uint("userID", uid))
 			return fmt.Errorf("手机号或邮箱已被其他用户使用")
 		}
 	}
@@ -192,7 +192,7 @@ func (s *UserService) Update(ctx context.Context, req request.UserUpdateReq, uid
 		return fmt.Errorf("更新用户失败，请稍后重试")
 	}
 	if result.RowsAffected == 0 {
-		global.Log.Warn("更新用户失败：用户不存在或未做任何更改", zap.Uint("userID", uid))
+		global.Log.Error("更新用户失败：用户不存在或未做任何更改", zap.Uint("userID", uid))
 		return fmt.Errorf("用户不存在或未做任何更改")
 	}
 	global.Log.Info("更新用户资料成功", zap.Uint("userID", uid), zap.Int("fieldCount", len(updates)))
@@ -230,7 +230,7 @@ func (s *UserService) Logout(ctx context.Context, tokenString string) error {
 func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPasswordReq, currentUserID uint) error {
 	operatorID := fmt.Sprintf("%d", currentUserID)
 	if remain, locked := resetLimiter.IsLocked(ctx, operatorID); locked {
-		global.Log.Warn("重置密码失败：操作已被锁定", zap.Uint("userID", currentUserID))
+		global.Log.Error("重置密码失败：操作已被锁定", zap.Uint("userID", currentUserID))
 		return fmt.Errorf("尝试次数过多，请%d分钟后再试", int(remain.Minutes())+1)
 	}
 
@@ -240,7 +240,7 @@ func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPass
 		err := tx.Where("id = ?", currentUserID).Preload("Roles").First(&currentUser).Error
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				global.Log.Warn("重置密码失败：用户不存在", zap.Uint("userID", currentUserID))
+				global.Log.Error("重置密码失败：用户不存在", zap.Uint("userID", currentUserID))
 				return fmt.Errorf("用户不存在")
 			}
 			global.Log.Error("查询用户失败", zap.Error(err), zap.Uint("userID", currentUserID))
@@ -254,13 +254,13 @@ func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPass
 		}
 
 		if !isAdmin && req.SpecifyUserID != 0 && req.SpecifyUserID != currentUserID {
-			global.Log.Warn("重置密码失败：非管理员不能修改其他用户的密码", zap.Uint("userID", currentUserID))
+			global.Log.Error("重置密码失败：非管理员不能修改其他用户的密码", zap.Uint("userID", currentUserID))
 			return fmt.Errorf("非管理员不能修改其他用户的密码")
 		}
 
 		if !isAdmin {
 			if err := hash.CompareHashAndPassword(currentUser.Password, req.OldPassword); err != nil {
-				global.Log.Warn("重置密码失败：旧密码错误", zap.Uint("userID", currentUserID))
+				global.Log.Error("重置密码失败：旧密码错误", zap.Uint("userID", currentUserID))
 				resetLimiter.RecordFail(ctx, operatorID)
 				return fmt.Errorf("旧密码错误，请输入正确的旧密码")
 			}
@@ -273,7 +273,7 @@ func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPass
 				return fmt.Errorf("查询目标用户失败，请稍后重试")
 			}
 			if exists == 0 {
-				global.Log.Warn("重置密码失败：目标用户不存在", zap.Uint("targetUserID", targetUserID))
+				global.Log.Error("重置密码失败：目标用户不存在", zap.Uint("targetUserID", targetUserID))
 				return fmt.Errorf("目标用户不存在")
 			}
 		}
@@ -429,7 +429,7 @@ func (s *UserService) GetInfo(ctx context.Context, id uint) (*response.UserInfoR
 	var user basic.User
 	if err := global.DB.WithContext(ctx).Preload("Roles").First(&user, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("获取用户信息失败：用户不存在", zap.Uint("userID", id))
+			global.Log.Error("获取用户信息失败：用户不存在", zap.Uint("userID", id))
 			return nil, fmt.Errorf("用户不存在")
 		}
 		global.Log.Error("查询用户失败", zap.Error(err), zap.Uint("userID", id))

@@ -51,7 +51,7 @@ func (u *UserActionApi) List(c *gin.Context) {
 	}
 	userId, _ := middleware.GetUserIDFromContext(c)
 	req.Normalize()
-	list, total, err := userActionService.List(req, userId)
+	list, total, err := userActionService.List(c.Request.Context(), req, userId)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

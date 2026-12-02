@@ -1,14 +1,15 @@
 package service
 
 import (
+	"context"
+	"fmt"
+
 	"bokee/global"
 	"bokee/internal/mods/basic"
 	"bokee/internal/mods/request"
 	"bokee/internal/mods/response"
 	"bokee/pkg/imx"
 	"bokee/pkg/redisx"
-	"context"
-	"fmt"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm/clause"
@@ -18,32 +19,53 @@ type UserActionService struct{}
 
 func (s *UserActionService) Create(ctx context.Context, req request.ActionCreateReq) error {
 	userAction := basic.NewUserAction(req.UserID, req.TargetID, req.TargetType, req.ActionType)
-	if err := global.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(userAction).Error; err != nil {
-		global.Log.Error("用户操作失败", zap.Error(err))
+	// 并发重复提交时依赖唯一索引去重（OnConflict DoNothing）
+	result := global.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(userAction)
+	if result.Error != nil {
+		global.Log.Error("用户操作失败", zap.Error(result.Error),
+			zap.Uint("userId", req.UserID), zap.String("targetType", req.TargetType),
+			zap.Uint("targetId", req.TargetID), zap.String("actionType", req.ActionType))
 		return fmt.Errorf("用户操作失败")
 	}
-	s.clearMutualFollowCache(ctx, req.UserID, req.TargetID, req.TargetType, req.ActionType)
+	// RowsAffected == 0 表示记录已存在（重复操作），此时无需再清缓存
+	if result.RowsAffected > 0 {
+		global.Log.Info("用户操作成功",
+			zap.Uint("actionId", userAction.ID),
+			zap.Uint("userId", req.UserID),
+			zap.String("targetType", req.TargetType),
+			zap.Uint("targetId", req.TargetID),
+			zap.String("actionType", req.ActionType),
+		)
+		s.clearMutualFollowCache(ctx, req.UserID, req.TargetID, req.TargetType, req.ActionType)
+	}
 	return nil
 }
 
 func (s *UserActionService) Delete(ctx context.Context, actionId, userId uint) error {
-	// 删除前先查出目标信息，用于校验是否存在
+	// 删除前先查出目标信息，用于校验归属并清理缓存
 	var ua basic.UserAction
-	if err := global.DB.Where("id = ? AND user_id = ?", actionId, userId).First(&ua).Error; err != nil {
-		global.Log.Warn("用户操作删除失败：不存在或无权操作", zap.Uint("action_id", actionId), zap.Uint("user_id", userId))
+	if err := global.DB.WithContext(ctx).Where("id = ? AND user_id = ?", actionId, userId).First(&ua).Error; err != nil {
+		global.Log.Error("用户操作删除失败：不存在或无权操作", zap.Uint("actionId", actionId), zap.Uint("userId", userId))
 		return fmt.Errorf("用户操作不存在")
 	}
 
-	result := global.DB.Delete(&ua)
-	if result.Error != nil {
-		global.Log.Error("用户操作删除失败", zap.Error(result.Error), zap.Uint("action_id", actionId), zap.Uint("user_id", userId))
+	if err := global.DB.WithContext(ctx).Delete(&ua).Error; err != nil {
+		global.Log.Error("用户操作删除失败", zap.Error(err), zap.Uint("actionId", actionId), zap.Uint("userId", userId))
 		return fmt.Errorf("用户操作失败")
 	}
+
+	global.Log.Info("用户操作删除成功",
+		zap.Uint("actionId", actionId),
+		zap.Uint("userId", ua.UserID),
+		zap.String("targetType", ua.TargetType),
+		zap.Uint("targetId", ua.TargetID),
+		zap.String("actionType", ua.ActionType),
+	)
 	s.clearMutualFollowCache(ctx, ua.UserID, ua.TargetID, ua.TargetType, ua.ActionType)
 	return nil
 }
 
-func (s *UserActionService) List(req request.ActionListReq, userId uint) ([]response.UserActionListResponse, int64, error) {
+func (s *UserActionService) List(ctx context.Context, req request.ActionListReq, userId uint) ([]response.UserActionListResponse, int64, error) {
 	switch req.TargetType {
 	case "article":
 		if req.ActionType != "like" && req.ActionType != "bookmark" {
@@ -58,7 +80,7 @@ func (s *UserActionService) List(req request.ActionListReq, userId uint) ([]resp
 	}
 
 	var total int64
-	if err := global.DB.Model(&basic.UserAction{}).
+	if err := global.DB.WithContext(ctx).Model(&basic.UserAction{}).
 		Where("user_id = ? AND target_type = ? AND action_type = ?", userId, req.TargetType, req.ActionType).
 		Count(&total).Error; err != nil {
 		global.Log.Error("统计用户操作记录数异常", zap.Error(err))
@@ -66,7 +88,7 @@ func (s *UserActionService) List(req request.ActionListReq, userId uint) ([]resp
 	}
 
 	baseSelect := "ua.id AS action_id, ua.target_type, ua.target_id"
-	query := global.DB.Table("user_actions AS ua").
+	query := global.DB.WithContext(ctx).Table("user_actions AS ua").
 		Where("ua.user_id = ? AND ua.target_type = ? AND ua.action_type = ?", userId, req.TargetType, req.ActionType).
 		Order("ua.id DESC").
 		Offset(req.Offset()).
@@ -99,8 +121,8 @@ func (s *UserActionService) clearMutualFollowCache(ctx context.Context, userId, 
 	}
 	if err := redisx.Delete(ctx, imx.MutualFollowKey(userId, targetId)); err != nil {
 		global.Log.Warn("清除互关缓存失败",
-			zap.Uint("user_id", userId),
-			zap.Uint("target_id", targetId),
+			zap.Uint("userId", userId),
+			zap.Uint("targetId", targetId),
 			zap.Error(err))
 	}
 }

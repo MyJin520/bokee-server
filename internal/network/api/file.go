@@ -28,7 +28,7 @@ func (f *FileApi) Uploads(ctx *gin.Context) {
 
 	uploaded := make([]response.FileResp, 0, len(fileHeaders))
 	for _, fileHeader := range fileHeaders {
-		fileRecord, err := fileService.Uploads(fileHeader)
+		fileRecord, err := fileService.Uploads(ctx.Request.Context(), fileHeader)
 		if err != nil {
 			global.Log.Error("文件上传失败", zap.Error(err))
 			response.FailWithMessage("文件上传失败", ctx)

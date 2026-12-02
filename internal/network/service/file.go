@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
@@ -21,7 +22,7 @@ import (
 type FileService struct{}
 
 // Uploads 根据配置的 oss 类型上传文件，返回入库后的文件记录
-func (s *FileService) Uploads(fileHeader *multipart.FileHeader) (*response.FileResp, error) {
+func (s *FileService) Uploads(ctx context.Context, fileHeader *multipart.FileHeader) (*response.FileResp, error) {
 	src, err := fileHeader.Open()
 	if err != nil {
 		global.Log.Error("打开文件失败", zap.Error(err), zap.String("filename", fileHeader.Filename))
@@ -36,17 +37,17 @@ func (s *FileService) Uploads(fileHeader *multipart.FileHeader) (*response.FileR
 	}
 	const maxSize = 32 << 20 // 32MB
 	if len(data) > maxSize {
-		global.Log.Warn("文件上传失败：文件过大", zap.String("filename", fileHeader.Filename), zap.Int("size", len(data)))
+		global.Log.Error("文件上传失败：文件过大", zap.String("filename", fileHeader.Filename), zap.Int("size", len(data)))
 		return nil, fmt.Errorf("文件过大，最大允许 %d MB", maxSize>>20)
 	}
 
 	mime, err := filedx.GetFileMIME(bytes.NewReader(data))
 	if err != nil {
-		global.Log.Warn("文件上传失败：无法识别文件类型", zap.String("filename", fileHeader.Filename))
+		global.Log.Error("文件上传失败：无法识别文件类型", zap.String("filename", fileHeader.Filename))
 		return nil, fmt.Errorf("无法识别文件类型")
 	}
 	if !filedx.CheckIfAllowed(mime.MIME.Value) {
-		global.Log.Warn("文件上传失败：不允许的文件类型",
+		global.Log.Error("文件上传失败：不允许的文件类型",
 			zap.String("filename", fileHeader.Filename), zap.String("mime", mime.MIME.Value))
 		return nil, fmt.Errorf("不允许的文件类型: %s", mime.MIME.Value)
 	}
@@ -56,7 +57,8 @@ func (s *FileService) Uploads(fileHeader *multipart.FileHeader) (*response.FileR
 	ext := "." + mime.Extension
 
 	var existing basic.Files
-	if err := global.DB.Where("hash = ?", hashStr).First(&existing).Error; err == nil {
+	if err := global.DB.WithContext(ctx).Where("hash = ?", hashStr).First(&existing).Error; err == nil {
+		global.Log.Info("文件已存在，直接复用记录", zap.Uint("fileId", existing.ID), zap.String("hash", hashStr))
 		return response.NewFileResp(existing), nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		global.Log.Error("查询文件记录失败", zap.Error(err), zap.String("hash", hashStr))
@@ -80,9 +82,16 @@ func (s *FileService) Uploads(fileHeader *multipart.FileHeader) (*response.FileR
 	}
 
 	fileRecord := basic.NewFiles(url, ext, int64(len(data)), fileHeader.Filename, hashStr)
-	if err := global.DB.Create(fileRecord).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Create(fileRecord).Error; err != nil {
 		global.Log.Error("文件记录入库失败", zap.Error(err), zap.String("filename", fileHeader.Filename))
 		return nil, fmt.Errorf("文件记录入库失败")
 	}
+
+	global.Log.Info("文件上传成功",
+		zap.Uint("fileId", fileRecord.ID),
+		zap.String("url", url),
+		zap.Int("size", len(data)),
+		zap.String("hash", hashStr),
+	)
 	return response.NewFileResp(*fileRecord), nil
 }

@@ -62,6 +62,21 @@ type FeedbackSummaryResp struct {
 	ByStatus []FeedbackCountItem `json:"byStatus"`
 }
 
+// NewFeedbackCountItem 构造单个反馈数量统计项
+func NewFeedbackCountItem(key string, count int64) *FeedbackCountItem {
+	return &FeedbackCountItem{Key: key, Count: count}
+}
+
+// NewFeedbackSummaryResp 构造反馈统计结果，两个分组切片预分配容量（各 4 个枚举值）
+func NewFeedbackSummaryResp(total, pending int64) *FeedbackSummaryResp {
+	return &FeedbackSummaryResp{
+		Total:    total,
+		Pending:  pending,
+		ByType:   make([]FeedbackCountItem, 0, 4),
+		ByStatus: make([]FeedbackCountItem, 0, 4),
+	}
+}
+
 // NewFeedbackListItemResp 将反馈模型转换为列表响应结构体。
 // canViewPrivate 为 true 时（超级管理员或反馈提交者本人）才返回页面地址与联系方式。
 // replyCount 由调用方批量统计后传入，避免逐条查询。

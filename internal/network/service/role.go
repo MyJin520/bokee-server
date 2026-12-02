@@ -1,13 +1,6 @@
 package service
 
 import (
-	"bokee/global"
-	"bokee/internal/mods/basic"
-	"bokee/internal/mods/request"
-	"bokee/internal/mods/response"
-	"bokee/pkg/casbinx"
-	"bokee/pkg/commons"
-	"bokee/pkg/routex"
 	"cmp"
 	"context"
 	"errors"
@@ -16,6 +9,14 @@ import (
 	"strconv"
 	"strings"
 
+	"bokee/global"
+	"bokee/internal/mods/basic"
+	"bokee/internal/mods/request"
+	"bokee/internal/mods/response"
+	"bokee/pkg/casbinx"
+	"bokee/pkg/commons"
+	"bokee/pkg/routex"
+
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -23,20 +24,26 @@ import (
 type RoleService struct{}
 
 // Create 创建角色
-func (s *RoleService) Create(req request.RoleCreateReq) (*response.RoleResp, error) {
+func (s *RoleService) Create(ctx context.Context, req request.RoleCreateReq) (*response.RoleResp, error) {
 	// 校验角色名称是否已存在
 	var nameCount int64
-	global.DB.Model(&basic.Role{}).Where("name = ?", req.Name).Count(&nameCount)
+	if err := global.DB.WithContext(ctx).Model(&basic.Role{}).Where("name = ?", req.Name).Count(&nameCount).Error; err != nil {
+		global.Log.Error("创建角色失败：校验角色名称异常", zap.Error(err), zap.String("roleName", req.Name))
+		return nil, fmt.Errorf("创建角色失败，请稍后重试")
+	}
 	if nameCount > 0 {
-		global.Log.Warn("创建角色失败：角色名称已存在", zap.String("roleName", req.Name))
+		global.Log.Error("创建角色失败：角色名称已存在", zap.String("roleName", req.Name))
 		return nil, fmt.Errorf("角色名称已存在")
 	}
 
 	// 校验角色标识是否已存在
 	var codeCount int64
-	global.DB.Model(&basic.Role{}).Where("code = ?", req.Code).Count(&codeCount)
+	if err := global.DB.WithContext(ctx).Model(&basic.Role{}).Where("code = ?", req.Code).Count(&codeCount).Error; err != nil {
+		global.Log.Error("创建角色失败：校验角色标识异常", zap.Error(err), zap.Uint("roleCode", req.Code))
+		return nil, fmt.Errorf("创建角色失败，请稍后重试")
+	}
 	if codeCount > 0 {
-		global.Log.Warn("创建角色失败：角色标识已存在", zap.Uint("roleCode", req.Code))
+		global.Log.Error("创建角色失败：角色标识已存在", zap.Uint("roleCode", req.Code))
 		return nil, fmt.Errorf("角色标识已存在")
 	}
 
@@ -48,11 +55,16 @@ func (s *RoleService) Create(req request.RoleCreateReq) (*response.RoleResp, err
 
 	role := basic.NewRole(req.Name, req.Code, req.Sort, status, req.Remark)
 
-	if err := global.DB.Create(role).Error; err != nil {
-		global.Log.Error("创建角色失败", zap.Error(err))
+	if err := global.DB.WithContext(ctx).Create(role).Error; err != nil {
+		global.Log.Error("创建角色失败", zap.Error(err), zap.String("roleName", req.Name))
 		return nil, fmt.Errorf("创建角色失败，请稍后重试")
 	}
 
+	global.Log.Info("创建角色成功",
+		zap.Uint("roleID", role.ID),
+		zap.String("roleName", role.Name),
+		zap.Uint("roleCode", role.Code),
+	)
 	return response.NewRoleResp(*role), nil
 }
 
@@ -60,10 +72,10 @@ func (s *RoleService) Create(req request.RoleCreateReq) (*response.RoleResp, err
 func (s *RoleService) Update(ctx context.Context, req request.RoleUpdateReq) error {
 	// 查询原角色
 	var role basic.Role
-	err := global.DB.Where("id = ?", req.ID).First(&role).Error
+	err := global.DB.WithContext(ctx).Where("id = ?", req.ID).First(&role).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("更新角色失败：角色不存在", zap.Uint("roleID", req.ID))
+			global.Log.Error("更新角色失败：角色不存在", zap.Uint("roleID", req.ID))
 			return fmt.Errorf("角色不存在")
 		}
 		global.Log.Error("查询角色失败", zap.Error(err))
@@ -72,16 +84,19 @@ func (s *RoleService) Update(ctx context.Context, req request.RoleUpdateReq) err
 
 	// 禁止修改超级管理员角色信息
 	if role.Code == uint(global.SuperRoleCode) {
-		global.Log.Warn("更新角色失败：超级管理员角色不可修改", zap.Uint("roleID", req.ID))
+		global.Log.Error("更新角色失败：超级管理员角色不可修改", zap.Uint("roleID", req.ID))
 		return fmt.Errorf("超级管理员角色不可修改")
 	}
 
 	// 校验角色名称是否与其他角色冲突
 	if req.Name != nil && *req.Name != role.Name {
 		var nameCount int64
-		global.DB.Model(&basic.Role{}).Where("name = ? AND id != ?", *req.Name, req.ID).Count(&nameCount)
+		if err := global.DB.WithContext(ctx).Model(&basic.Role{}).Where("name = ? AND id != ?", *req.Name, req.ID).Count(&nameCount).Error; err != nil {
+			global.Log.Error("更新角色失败：校验角色名称异常", zap.Error(err), zap.Uint("roleID", req.ID))
+			return fmt.Errorf("更新角色失败，请稍后重试")
+		}
 		if nameCount > 0 {
-			global.Log.Warn("更新角色失败：角色名称已存在", zap.String("roleName", *req.Name))
+			global.Log.Error("更新角色失败：角色名称已存在", zap.String("roleName", *req.Name))
 			return fmt.Errorf("角色名称已存在")
 		}
 	}
@@ -96,20 +111,21 @@ func (s *RoleService) Update(ctx context.Context, req request.RoleUpdateReq) err
 	}
 
 	if len(updates) == 0 {
-		global.Log.Warn("更新角色失败：没有需要更新的字段", zap.Uint("roleID", req.ID))
+		global.Log.Error("更新角色失败：没有需要更新的字段", zap.Uint("roleID", req.ID))
 		return fmt.Errorf("没有需要更新的字段")
 	}
 
-	result := global.DB.Model(&basic.Role{}).Where("id = ?", req.ID).Updates(updates)
+	result := global.DB.WithContext(ctx).Model(&basic.Role{}).Where("id = ?", req.ID).Updates(updates)
 	if result.Error != nil {
-		global.Log.Error("更新角色失败", zap.Error(result.Error))
+		global.Log.Error("更新角色失败", zap.Error(result.Error), zap.Uint("roleID", req.ID))
 		return fmt.Errorf("更新角色失败，请稍后重试")
 	}
 	if result.RowsAffected == 0 {
-		global.Log.Warn("更新角色失败：角色不存在或未做任何更改", zap.Uint("roleID", req.ID))
+		global.Log.Error("更新角色失败：角色不存在或未做任何更改", zap.Uint("roleID", req.ID))
 		return fmt.Errorf("角色不存在或未做任何更改")
 	}
 
+	global.Log.Info("更新角色成功", zap.Uint("roleID", req.ID), zap.Int("fieldCount", len(updates)))
 	return nil
 }
 
@@ -117,10 +133,10 @@ func (s *RoleService) Update(ctx context.Context, req request.RoleUpdateReq) err
 func (s *RoleService) Delete(ctx context.Context, id uint) error {
 	// 查询角色
 	var role basic.Role
-	err := global.DB.Where("id = ?", id).First(&role).Error
+	err := global.DB.WithContext(ctx).Where("id = ?", id).First(&role).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("删除角色失败：角色不存在", zap.Uint("roleID", id))
+			global.Log.Error("删除角色失败：角色不存在", zap.Uint("roleID", id))
 			return fmt.Errorf("角色不存在")
 		}
 		global.Log.Error("查询角色失败", zap.Error(err))
@@ -129,19 +145,22 @@ func (s *RoleService) Delete(ctx context.Context, id uint) error {
 
 	// 禁止删除超级管理员角色
 	if role.Code == uint(global.SuperRoleCode) {
-		global.Log.Warn("删除角色失败：超级管理员角色不可删除", zap.Uint("roleID", id))
+		global.Log.Error("删除角色失败：超级管理员角色不可删除", zap.Uint("roleID", id))
 		return fmt.Errorf("超级管理员角色不可删除")
 	}
 
 	// 检查是否有用户关联此角色
 	var userCount int64
-	global.DB.Table("sys_user_roles").Where("role_id = ?", id).Count(&userCount)
+	if err := global.DB.WithContext(ctx).Table("sys_user_roles").Where("role_id = ?", id).Count(&userCount).Error; err != nil {
+		global.Log.Error("删除角色失败：统计角色关联用户异常", zap.Error(err), zap.Uint("roleID", id))
+		return fmt.Errorf("删除角色失败，请稍后重试")
+	}
 	if userCount > 0 {
-		global.Log.Warn("删除角色失败：该角色下存在用户", zap.Uint("roleID", id), zap.Int64("userCount", userCount))
+		global.Log.Error("删除角色失败：该角色下存在用户", zap.Uint("roleID", id), zap.Int64("userCount", userCount))
 		return fmt.Errorf("该角色下存在用户，无法删除，请先解除用户关联")
 	}
 
-	if err := global.DB.Delete(&role).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Delete(&role).Error; err != nil {
 		global.Log.Error("删除角色失败", zap.Error(err), zap.Uint("roleID", id))
 		return fmt.Errorf("删除角色失败，请稍后重试")
 	}
@@ -151,25 +170,25 @@ func (s *RoleService) Delete(ctx context.Context, id uint) error {
 }
 
 // GetInfo 获取单个角色详情
-func (s *RoleService) GetInfo(ctx context.Context, id uint) (response.RoleResp, error) {
+func (s *RoleService) GetInfo(ctx context.Context, id uint) (*response.RoleResp, error) {
 	var role basic.Role
-	if err := global.DB.First(&role, id).Error; err != nil {
+	if err := global.DB.WithContext(ctx).First(&role, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("获取角色详情失败：角色不存在", zap.Uint("roleID", id))
-			return response.RoleResp{}, fmt.Errorf("角色不存在")
+			global.Log.Error("获取角色详情失败：角色不存在", zap.Uint("roleID", id))
+			return nil, fmt.Errorf("角色不存在")
 		}
 
-		global.Log.Error("查询角色失败", zap.Error(err))
-		return response.RoleResp{}, fmt.Errorf("查询角色失败，请稍后重试")
+		global.Log.Error("查询角色失败", zap.Error(err), zap.Uint("roleID", id))
+		return nil, fmt.Errorf("查询角色失败，请稍后重试")
 	}
 
-	return *response.NewRoleResp(role), nil
+	return response.NewRoleResp(role), nil
 }
 
 // List 分页获取角色列表
-func (s *RoleService) List(req request.RoleQueryReq) ([]response.RoleResp, int64, error) {
+func (s *RoleService) List(ctx context.Context, req request.RoleQueryReq) ([]response.RoleResp, int64, error) {
 	// 构建查询
-	query := global.DB.Model(&basic.Role{})
+	query := global.DB.WithContext(ctx).Model(&basic.Role{})
 
 	// 可选过滤条件
 	if req.Name != "" {
@@ -204,27 +223,27 @@ func (s *RoleService) List(req request.RoleQueryReq) ([]response.RoleResp, int64
 }
 
 // Auth 为角色批量授权（添加 Casbin 策略）
-func (s *RoleService) Auth(req request.RoleAuthReq) error {
+func (s *RoleService) Auth(ctx context.Context, req request.RoleAuthReq) error {
 	// 查询角色
 	var role basic.Role
-	err := global.DB.Where("id = ?", req.RoleID).First(&role).Error
+	err := global.DB.WithContext(ctx).Where("id = ?", req.RoleID).First(&role).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("角色授权失败：角色不存在", zap.Uint("roleID", req.RoleID))
+			global.Log.Error("角色授权失败：角色不存在", zap.Uint("roleID", req.RoleID))
 			return fmt.Errorf("角色不存在")
 		}
-		global.Log.Error("查询角色失败", zap.Error(err))
+		global.Log.Error("查询角色失败", zap.Error(err), zap.Uint("roleID", req.RoleID))
 		return fmt.Errorf("查询角色失败，请稍后重试")
 	}
 
 	// 禁止为超级管理员手动授权（超级管理员自动拥有全部权限）
 	if role.Code == uint(global.SuperRoleCode) {
-		global.Log.Warn("角色授权失败：超级管理员无需手动授权", zap.Uint("roleID", req.RoleID))
+		global.Log.Error("角色授权失败：超级管理员无需手动授权", zap.Uint("roleID", req.RoleID))
 		return fmt.Errorf("超级管理员无需手动授权")
 	}
 
 	if len(req.Rules) == 0 {
-		global.Log.Warn("角色授权失败：授权规则不能为空", zap.Uint("roleID", req.RoleID))
+		global.Log.Error("角色授权失败：授权规则不能为空", zap.Uint("roleID", req.RoleID))
 		return fmt.Errorf("授权规则不能为空")
 	}
 
@@ -233,7 +252,7 @@ func (s *RoleService) Auth(req request.RoleAuthReq) error {
 	policies := make([][]string, 0, len(req.Rules))
 	for _, rule := range req.Rules {
 		if rule.Path == "" || rule.Method == "" {
-			global.Log.Warn("角色授权失败：路由路径和请求方法不能为空", zap.Uint("roleID", req.RoleID))
+			global.Log.Error("角色授权失败：路由路径和请求方法不能为空", zap.Uint("roleID", req.RoleID))
 			return fmt.Errorf("路由路径和请求方法不能为空")
 		}
 		policies = append(policies, []string{roleCodeStr, rule.Path, strings.ToUpper(rule.Method)})
@@ -248,17 +267,17 @@ func (s *RoleService) Auth(req request.RoleAuthReq) error {
 	// 批量添加策略
 	success, err := enforcer.AddPolicies(policies)
 	if err != nil {
-		global.Log.Error("批量添加 Casbin 策略失败", zap.Error(err))
+		global.Log.Error("批量添加 Casbin 策略失败", zap.Error(err), zap.Uint("roleID", req.RoleID))
 		return fmt.Errorf("授权失败，请稍后重试")
 	}
 	if !success {
-		global.Log.Warn("角色授权失败：授权规则与已有规则重复", zap.Uint("roleID", req.RoleID))
+		global.Log.Error("角色授权失败：授权规则与已有规则重复", zap.Uint("roleID", req.RoleID))
 		return fmt.Errorf("授权规则与已有规则重复，无需重复添加")
 	}
 
 	// 重载策略使更改立即生效
 	if err := casbinx.ReloadPolicy(); err != nil {
-		global.Log.Error("重载 Casbin 策略失败", zap.Error(err))
+		global.Log.Error("重载 Casbin 策略失败", zap.Error(err), zap.Uint("roleID", req.RoleID))
 		return fmt.Errorf("授权成功但策略重载失败，请稍后重试")
 	}
 

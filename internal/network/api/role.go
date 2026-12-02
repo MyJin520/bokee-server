@@ -21,7 +21,7 @@ func (a *RoleApi) Create(c *gin.Context) {
 		return
 	}
 
-	resp, err := roleService.Create(req)
+	resp, err := roleService.Create(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -83,7 +83,7 @@ func (a *RoleApi) List(c *gin.Context) {
 		return
 	}
 	req.Normalize()
-	list, total, err := roleService.List(req)
+	list, total, err := roleService.List(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -99,7 +99,7 @@ func (a *RoleApi) Auth(c *gin.Context) {
 		return
 	}
 
-	if err := roleService.Auth(req); err != nil {
+	if err := roleService.Auth(c.Request.Context(), req); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

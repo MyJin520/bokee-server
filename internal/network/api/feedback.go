@@ -73,7 +73,7 @@ func (f *FeedbackApi) List(c *gin.Context) {
 	req.Normalize()
 
 	userID, _ := middleware.GetUserIDFromContext(c)
-	list, total, err := feedbackService.List(req, userID, middleware.IsSuperAdmin(c))
+	list, total, err := feedbackService.List(c.Request.Context(), req, userID, middleware.IsSuperAdmin(c))
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -90,7 +90,7 @@ func (f *FeedbackApi) GetInfo(c *gin.Context) {
 	}
 
 	userID, _ := middleware.GetUserIDFromContext(c)
-	detail, err := feedbackService.GetInfo(feedbackID, userID, middleware.IsSuperAdmin(c))
+	detail, err := feedbackService.GetInfo(c.Request.Context(), feedbackID, userID, middleware.IsSuperAdmin(c))
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -108,7 +108,7 @@ func (f *FeedbackApi) MyList(c *gin.Context) {
 	req.Normalize()
 
 	userID, _ := middleware.GetUserIDFromContext(c)
-	list, total, err := feedbackService.ListByUser(req, userID)
+	list, total, err := feedbackService.ListByUser(c.Request.Context(), req, userID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -142,7 +142,7 @@ func (f *FeedbackApi) ListReplies(c *gin.Context) {
 	}
 	req.Normalize()
 
-	list, total, err := feedbackService.ListReplies(req)
+	list, total, err := feedbackService.ListReplies(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -163,7 +163,7 @@ func (f *FeedbackApi) Update(c *gin.Context) {
 	}
 
 	userID, _ := middleware.GetUserIDFromContext(c)
-	if err := feedbackService.Update(req, userID); err != nil {
+	if err := feedbackService.Update(c.Request.Context(), req, userID); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -181,7 +181,7 @@ func (f *FeedbackApi) Delete(c *gin.Context) {
 		response.FailWithRequest(err.Error(), c)
 		return
 	}
-	if err := feedbackService.Delete(feedbackID); err != nil {
+	if err := feedbackService.Delete(c.Request.Context(), feedbackID); err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
@@ -194,7 +194,7 @@ func (f *FeedbackApi) Summary(c *gin.Context) {
 		return
 	}
 
-	summary, err := feedbackService.Summary()
+	summary, err := feedbackService.Summary(c.Request.Context())
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -217,7 +217,7 @@ func (f *FeedbackApi) Export(c *gin.Context) {
 		return
 	}
 
-	list, err := feedbackService.Export(req)
+	list, err := feedbackService.Export(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

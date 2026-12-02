@@ -32,7 +32,7 @@ func (a *ArticleService) Update(ctx context.Context, req request.UpdateArticleRe
 	err := global.DB.WithContext(ctx).Where("id = ?", req.ID).First(&article).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("更新文章失败：文章不存在", zap.Uint("articleID", req.ID))
+			global.Log.Error("更新文章失败：文章不存在", zap.Uint("articleID", req.ID))
 			return fmt.Errorf("文章不存在")
 		}
 		global.Log.Error("查询文章失败", zap.Error(err), zap.Uint("articleID", req.ID))
@@ -40,7 +40,7 @@ func (a *ArticleService) Update(ctx context.Context, req request.UpdateArticleRe
 	}
 
 	if err := commons.CheckOwnership(article, userId); err != nil {
-		global.Log.Warn("更新文章失败：非文章作者", zap.Uint("articleID", req.ID), zap.Uint("userID", userId))
+		global.Log.Error("更新文章失败：非文章作者", zap.Uint("articleID", req.ID), zap.Uint("userID", userId))
 		return err
 	}
 
@@ -68,7 +68,7 @@ func (a *ArticleService) Delete(ctx context.Context, id uint, userId uint) error
 	err := global.DB.WithContext(ctx).Where("id = ?", id).First(&article).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("删除文章失败：文章不存在", zap.Uint("articleID", id))
+			global.Log.Error("删除文章失败：文章不存在", zap.Uint("articleID", id))
 			return fmt.Errorf("文章不存在")
 		}
 		global.Log.Error("查询文章失败", zap.Error(err), zap.Uint("articleID", id))
@@ -76,7 +76,7 @@ func (a *ArticleService) Delete(ctx context.Context, id uint, userId uint) error
 	}
 
 	if err := commons.CheckOwnership(article, userId); err != nil {
-		global.Log.Warn("删除文章失败：非文章作者", zap.Uint("articleID", id), zap.Uint("userID", userId))
+		global.Log.Error("删除文章失败：非文章作者", zap.Uint("articleID", id), zap.Uint("userID", userId))
 		return err
 	}
 
@@ -86,7 +86,7 @@ func (a *ArticleService) Delete(ctx context.Context, id uint, userId uint) error
 		return fmt.Errorf("文章删除失败，请稍后重试")
 	}
 	if result.RowsAffected == 0 {
-		global.Log.Warn("删除文章失败：文章不存在", zap.Uint("articleID", id))
+		global.Log.Error("删除文章失败：文章不存在", zap.Uint("articleID", id))
 		return fmt.Errorf("文章不存在")
 	}
 	global.Log.Info("删除文章成功", zap.Uint("articleID", id))

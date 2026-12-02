@@ -58,7 +58,7 @@ func (s *FeedbackService) Create(ctx context.Context, req request.CreateFeedback
 	}
 
 	newFeedback := basic.NewFeedback(userID, req.Type, req.Title, req.Content, imagesJSON, req.PageURL, req.Contact)
-	if err := global.DB.Create(newFeedback).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Create(newFeedback).Error; err != nil {
 		global.Log.Error("提交反馈失败", zap.Error(err), zap.Uint("userID", userID), zap.String("type", req.Type))
 		return fmt.Errorf("反馈提交失败，请稍后重试")
 	}
@@ -67,27 +67,27 @@ func (s *FeedbackService) Create(ctx context.Context, req request.CreateFeedback
 }
 
 // List 反馈列表：所有登录用户可见全部反馈（含 Bug）；pageUrl / contact 仍只对超管与提交者返回
-func (s *FeedbackService) List(req request.FeedbackQueryListReq, viewerID uint, isAdmin bool) ([]response.FeedbackListItemResp, int64, error) {
-	query := applyFeedbackFilter(global.DB.Model(&basic.Feedback{}), req)
+func (s *FeedbackService) List(ctx context.Context, req request.FeedbackQueryListReq, viewerID uint, isAdmin bool) ([]response.FeedbackListItemResp, int64, error) {
+	query := applyFeedbackFilter(global.DB.WithContext(ctx).Model(&basic.Feedback{}), req)
 	list, total, err := listFeedbackPage(query, req.PageReq)
 	if err != nil {
 		global.Log.Error("查询反馈列表失败", zap.Error(err))
 		return nil, 0, fmt.Errorf("查询反馈列表失败，请稍后重试")
 	}
 
-	return buildFeedbackList(list, viewerID, isAdmin), total, nil
+	return buildFeedbackList(ctx, list, viewerID, isAdmin), total, nil
 }
 
 // ListByUser 查询当前用户提交的全部反馈（含 Bug，便于跟踪处理进度）
-func (s *FeedbackService) ListByUser(pageReq request.PageReq, userID uint) ([]response.FeedbackListItemResp, int64, error) {
-	query := global.DB.Model(&basic.Feedback{}).Where("user_id = ?", userID)
+func (s *FeedbackService) ListByUser(ctx context.Context, pageReq request.PageReq, userID uint) ([]response.FeedbackListItemResp, int64, error) {
+	query := global.DB.WithContext(ctx).Model(&basic.Feedback{}).Where("user_id = ?", userID)
 	list, total, err := listFeedbackPage(query, pageReq)
 	if err != nil {
 		global.Log.Error("查询我的反馈列表失败", zap.Error(err), zap.Uint("userID", userID))
 		return nil, 0, fmt.Errorf("查询我的反馈列表失败，请稍后重试")
 	}
 
-	return buildFeedbackList(list, userID, true), total, nil
+	return buildFeedbackList(ctx, list, userID, true), total, nil
 }
 
 // listFeedbackPage 统一反馈列表的计数和分页顺序
@@ -105,28 +105,28 @@ func listFeedbackPage(query *gorm.DB, page request.PageReq) ([]basic.Feedback, i
 }
 
 // GetInfo 反馈详情：所有登录用户均可查看任意反馈，页面地址与联系方式按可见性脱敏
-func (s *FeedbackService) GetInfo(id, viewerID uint, isAdmin bool) (response.FeedbackInfoResp, error) {
+func (s *FeedbackService) GetInfo(ctx context.Context, id, viewerID uint, isAdmin bool) (*response.FeedbackInfoResp, error) {
 	var detail basic.Feedback
-	if err := global.DB.Where("id = ?", id).First(&detail).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Where("id = ?", id).First(&detail).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("反馈不存在", zap.Uint("feedbackID", id), zap.Uint("viewerID", viewerID))
-			return response.FeedbackInfoResp{}, fmt.Errorf("反馈不存在")
+			global.Log.Error("反馈不存在", zap.Uint("feedbackID", id), zap.Uint("viewerID", viewerID))
+			return nil, fmt.Errorf("反馈不存在")
 		}
 		global.Log.Error("查询反馈详情失败", zap.Error(err), zap.Uint("feedbackID", id))
-		return response.FeedbackInfoResp{}, fmt.Errorf("查询反馈失败，请稍后重试")
+		return nil, fmt.Errorf("查询反馈失败，请稍后重试")
 	}
 
 	canViewPrivate := canViewFeedbackPrivate(detail, viewerID, isAdmin)
-	return *response.NewFeedbackInfoResp(detail, loadUser(detail.UserID), canViewPrivate, countReplies(detail.ID)), nil
+	return response.NewFeedbackInfoResp(detail, loadUser(ctx, detail.UserID), canViewPrivate, countReplies(ctx, detail.ID)), nil
 }
 
 // CreateReply 新增反馈回复：校验反馈存在 → 校验父回复归属 → 限流 → 落库
 // 所有登录用户都能回复任意反馈，因此不再有数据可见性拦截；脱敏字段由响应层负责
 func (s *FeedbackService) CreateReply(ctx context.Context, req request.CreateFeedbackReplyReq, userID uint, isAdmin bool) (*response.FeedbackReplyResp, error) {
 	var feedback basic.Feedback
-	if err := global.DB.Where("id = ?", req.FeedbackID).First(&feedback).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Where("id = ?", req.FeedbackID).First(&feedback).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("回复反馈失败：反馈不存在", zap.Uint("feedbackID", req.FeedbackID), zap.Uint("userID", userID))
+			global.Log.Error("回复反馈失败：反馈不存在", zap.Uint("feedbackID", req.FeedbackID), zap.Uint("userID", userID))
 			return nil, fmt.Errorf("反馈不存在")
 		}
 		global.Log.Error("查询反馈失败", zap.Error(err), zap.Uint("feedbackID", req.FeedbackID))
@@ -136,9 +136,9 @@ func (s *FeedbackService) CreateReply(ctx context.Context, req request.CreateFee
 	// 父回复必须属于同一条反馈，避免跨反馈拼接对话
 	if req.ParentID != 0 {
 		var parent basic.FeedbackReply
-		if err := global.DB.Where("id = ? AND feedback_id = ?", req.ParentID, req.FeedbackID).First(&parent).Error; err != nil {
+		if err := global.DB.WithContext(ctx).Where("id = ? AND feedback_id = ?", req.ParentID, req.FeedbackID).First(&parent).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				global.Log.Warn("回复反馈失败：父回复不存在", zap.Uint("parentID", req.ParentID), zap.Uint("feedbackID", req.FeedbackID))
+				global.Log.Error("回复反馈失败：父回复不存在", zap.Uint("parentID", req.ParentID), zap.Uint("feedbackID", req.FeedbackID))
 				return nil, fmt.Errorf("回复不存在")
 			}
 			global.Log.Error("查询父回复失败", zap.Error(err), zap.Uint("parentID", req.ParentID))
@@ -157,7 +157,7 @@ func (s *FeedbackService) CreateReply(ctx context.Context, req request.CreateFee
 	}
 
 	reply := basic.NewFeedbackReply(req.FeedbackID, userID, req.ParentID, content, isAdmin)
-	if err := global.DB.Create(reply).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Create(reply).Error; err != nil {
 		global.Log.Error("提交反馈回复失败", zap.Error(err), zap.Uint("feedbackID", req.FeedbackID), zap.Uint("userID", userID))
 		return nil, fmt.Errorf("回复失败，请稍后重试")
 	}
@@ -168,13 +168,13 @@ func (s *FeedbackService) CreateReply(ctx context.Context, req request.CreateFee
 		zap.Uint("userID", userID),
 		zap.Bool("isAdmin", isAdmin),
 	)
-	return response.NewFeedbackReplyResp(*reply, loadUser(userID)), nil
+	return response.NewFeedbackReplyResp(*reply, loadUser(ctx, userID)), nil
 }
 
 // ListReplies 反馈回复列表：按时间正序返回，便于前端顺序渲染对话
-func (s *FeedbackService) ListReplies(req request.FeedbackReplyListReq) ([]response.FeedbackReplyResp, int64, error) {
+func (s *FeedbackService) ListReplies(ctx context.Context, req request.FeedbackReplyListReq) ([]response.FeedbackReplyResp, int64, error) {
 	var exists int64
-	if err := global.DB.Model(&basic.Feedback{}).Where("id = ?", req.FeedbackID).Count(&exists).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Model(&basic.Feedback{}).Where("id = ?", req.FeedbackID).Count(&exists).Error; err != nil {
 		global.Log.Error("查询反馈失败", zap.Error(err), zap.Uint("feedbackID", req.FeedbackID))
 		return nil, 0, fmt.Errorf("查询反馈失败，请稍后重试")
 	}
@@ -182,7 +182,7 @@ func (s *FeedbackService) ListReplies(req request.FeedbackReplyListReq) ([]respo
 		return nil, 0, fmt.Errorf("反馈不存在")
 	}
 
-	query := global.DB.Model(&basic.FeedbackReply{}).Where("feedback_id = ?", req.FeedbackID)
+	query := global.DB.WithContext(ctx).Model(&basic.FeedbackReply{}).Where("feedback_id = ?", req.FeedbackID)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -199,15 +199,15 @@ func (s *FeedbackService) ListReplies(req request.FeedbackReplyListReq) ([]respo
 		return nil, 0, fmt.Errorf("查询回复列表失败，请稍后重试")
 	}
 
-	return buildReplyList(list), total, nil
+	return buildReplyList(ctx, list), total, nil
 }
 
 // Update 处理反馈：修改处理状态、填写管理员回复（仅超级管理员）
-func (s *FeedbackService) Update(req request.UpdateFeedbackRequest, adminID uint) error {
+func (s *FeedbackService) Update(ctx context.Context, req request.UpdateFeedbackRequest, adminID uint) error {
 	var detail basic.Feedback
-	if err := global.DB.Where("id = ?", req.ID).First(&detail).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Where("id = ?", req.ID).First(&detail).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			global.Log.Warn("处理反馈失败：反馈不存在", zap.Uint("feedbackID", req.ID))
+			global.Log.Error("处理反馈失败：反馈不存在", zap.Uint("feedbackID", req.ID))
 			return fmt.Errorf("反馈不存在")
 		}
 		global.Log.Error("查询反馈失败", zap.Error(err), zap.Uint("feedbackID", req.ID))
@@ -224,7 +224,7 @@ func (s *FeedbackService) Update(req request.UpdateFeedbackRequest, adminID uint
 	}
 
 	// 未填写回复、仅流转状态时，清空历史回复时间没有意义，这里保持原样即可
-	result := global.DB.Model(&detail).Updates(updates)
+	result := global.DB.WithContext(ctx).Model(&detail).Updates(updates)
 	if result.Error != nil {
 		global.Log.Error("更新反馈失败", zap.Error(result.Error), zap.Uint("feedbackID", req.ID))
 		return fmt.Errorf("反馈更新失败，请稍后重试")
@@ -237,22 +237,29 @@ func (s *FeedbackService) Update(req request.UpdateFeedbackRequest, adminID uint
 }
 
 // Delete 删除反馈（软删除，仅超级管理员）
-func (s *FeedbackService) Delete(id uint) error {
-	result := global.DB.Where("id = ?", id).Delete(&basic.Feedback{})
-	if result.Error != nil {
-		global.Log.Error("删除反馈失败", zap.Error(result.Error), zap.Uint("feedbackID", id))
+func (s *FeedbackService) Delete(ctx context.Context, id uint) error {
+	var detail basic.Feedback
+	if err := global.DB.WithContext(ctx).Where("id = ?", id).First(&detail).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			global.Log.Error("删除反馈失败：反馈不存在", zap.Uint("feedbackID", id))
+			return fmt.Errorf("反馈不存在")
+		}
+		global.Log.Error("删除反馈失败：查询反馈异常", zap.Error(err), zap.Uint("feedbackID", id))
 		return fmt.Errorf("反馈删除失败，请稍后重试")
 	}
-	if result.RowsAffected == 0 {
-		global.Log.Warn("删除反馈失败：反馈不存在", zap.Uint("feedbackID", id))
-		return fmt.Errorf("反馈不存在")
+
+	// 删除的是刚查出来的这条：主键由 detail 提供，Where 只做冗余确认
+	if err := global.DB.WithContext(ctx).Where("id = ?", id).Delete(&detail).Error; err != nil {
+		global.Log.Error("删除反馈失败", zap.Error(err), zap.Uint("feedbackID", id))
+		return fmt.Errorf("反馈删除失败，请稍后重试")
 	}
-	global.Log.Info("删除反馈成功", zap.Uint("feedbackID", id))
+
+	global.Log.Info("删除反馈成功", zap.Uint("feedbackID", id), zap.Uint("userID", detail.UserID))
 	return nil
 }
 
 // Summary 按类型与状态统计反馈数量（仅超级管理员）
-func (s *FeedbackService) Summary() (response.FeedbackSummaryResp, error) {
+func (s *FeedbackService) Summary(ctx context.Context) (*response.FeedbackSummaryResp, error) {
 	type countRow struct {
 		Type   string
 		Status string
@@ -260,12 +267,12 @@ func (s *FeedbackService) Summary() (response.FeedbackSummaryResp, error) {
 	}
 
 	var rows []countRow
-	if err := global.DB.Model(&basic.Feedback{}).
+	if err := global.DB.WithContext(ctx).Model(&basic.Feedback{}).
 		Select("type, status, COUNT(*) AS count").
 		Group("type, status").
 		Scan(&rows).Error; err != nil {
 		global.Log.Error("统计反馈数量失败", zap.Error(err))
-		return response.FeedbackSummaryResp{}, fmt.Errorf("查询反馈统计失败，请稍后重试")
+		return nil, fmt.Errorf("查询反馈统计失败，请稍后重试")
 	}
 
 	typeCount := map[string]int64{}
@@ -278,19 +285,14 @@ func (s *FeedbackService) Summary() (response.FeedbackSummaryResp, error) {
 	}
 
 	// 固定按枚举顺序返回（含 0），前端可直接渲染标签，不用补零
-	resp := response.FeedbackSummaryResp{
-		Total:    total,
-		Pending:  statusCount[basic.FeedbackStatusPending],
-		ByType:   make([]response.FeedbackCountItem, 0, 4),
-		ByStatus: make([]response.FeedbackCountItem, 0, 4),
-	}
+	resp := response.NewFeedbackSummaryResp(total, statusCount[basic.FeedbackStatusPending])
 	for _, typ := range []string{
 		basic.FeedbackTypeBug,
 		basic.FeedbackTypeOptimize,
 		basic.FeedbackTypeFeature,
 		basic.FeedbackTypeOther,
 	} {
-		resp.ByType = append(resp.ByType, response.FeedbackCountItem{Key: typ, Count: typeCount[typ]})
+		resp.ByType = append(resp.ByType, *response.NewFeedbackCountItem(typ, typeCount[typ]))
 	}
 	for _, status := range []string{
 		basic.FeedbackStatusPending,
@@ -298,21 +300,21 @@ func (s *FeedbackService) Summary() (response.FeedbackSummaryResp, error) {
 		basic.FeedbackStatusResolved,
 		basic.FeedbackStatusIgnored,
 	} {
-		resp.ByStatus = append(resp.ByStatus, response.FeedbackCountItem{Key: status, Count: statusCount[status]})
+		resp.ByStatus = append(resp.ByStatus, *response.NewFeedbackCountItem(status, statusCount[status]))
 	}
 	return resp, nil
 }
 
 // Export 导出反馈数据（仅超级管理员），按筛选条件取最近的数据，上限 exportMaxRows 条
-func (s *FeedbackService) Export(req request.FeedbackQueryListReq) ([]response.FeedbackListItemResp, error) {
-	query := applyFeedbackFilter(global.DB.Model(&basic.Feedback{}), req)
+func (s *FeedbackService) Export(ctx context.Context, req request.FeedbackQueryListReq) ([]response.FeedbackListItemResp, error) {
+	query := applyFeedbackFilter(global.DB.WithContext(ctx).Model(&basic.Feedback{}), req)
 
 	var list []basic.Feedback
 	if err := query.Order("id DESC").Limit(exportMaxRows).Find(&list).Error; err != nil {
 		global.Log.Error("导出反馈查询失败", zap.Error(err))
 		return nil, fmt.Errorf("导出反馈失败，请稍后重试")
 	}
-	return buildFeedbackList(list, 0, true), nil
+	return buildFeedbackList(ctx, list, 0, true), nil
 }
 
 // applyFeedbackFilter 追加类型、状态、关键词筛选条件
@@ -331,14 +333,14 @@ func applyFeedbackFilter(query *gorm.DB, req request.FeedbackQueryListReq) *gorm
 }
 
 // buildFeedbackList 批量补齐提交人信息与回复数，并转换为响应结构
-func buildFeedbackList(list []basic.Feedback, viewerID uint, isAdmin bool) []response.FeedbackListItemResp {
-	users := batchLoadUsers(list)
+func buildFeedbackList(ctx context.Context, list []basic.Feedback, viewerID uint, isAdmin bool) []response.FeedbackListItemResp {
+	users := batchLoadUsers(ctx, list)
 
 	ids := make([]uint, 0, len(list))
 	for _, item := range list {
 		ids = append(ids, item.ID)
 	}
-	replyCounts := batchCountReplies(ids)
+	replyCounts := batchCountReplies(ctx, ids)
 
 	resp := make([]response.FeedbackListItemResp, 0, len(list))
 	for _, item := range list {
@@ -348,7 +350,7 @@ func buildFeedbackList(list []basic.Feedback, viewerID uint, isAdmin bool) []res
 }
 
 // buildReplyList 批量补齐回复人信息并转换为响应结构
-func buildReplyList(list []basic.FeedbackReply) []response.FeedbackReplyResp {
+func buildReplyList(ctx context.Context, list []basic.FeedbackReply) []response.FeedbackReplyResp {
 	ids := make([]uint, 0, len(list))
 	seen := make(map[uint]struct{}, len(list))
 	for _, item := range list {
@@ -358,7 +360,7 @@ func buildReplyList(list []basic.FeedbackReply) []response.FeedbackReplyResp {
 		seen[item.UserID] = struct{}{}
 		ids = append(ids, item.UserID)
 	}
-	users := batchLoadUserByIDs(ids)
+	users := batchLoadUserByIDs(ctx, ids)
 
 	resp := make([]response.FeedbackReplyResp, 0, len(list))
 	for _, item := range list {
@@ -373,7 +375,7 @@ func canViewFeedbackPrivate(f basic.Feedback, viewerID uint, isAdmin bool) bool 
 }
 
 // batchCountReplies 按反馈ID批量统计回复数，避免列表逐条查询
-func batchCountReplies(feedbackIDs []uint) map[uint]int64 {
+func batchCountReplies(ctx context.Context, feedbackIDs []uint) map[uint]int64 {
 	result := make(map[uint]int64, len(feedbackIDs))
 	if len(feedbackIDs) == 0 {
 		return result
@@ -384,7 +386,7 @@ func batchCountReplies(feedbackIDs []uint) map[uint]int64 {
 		Count      int64
 	}
 	var rows []countRow
-	if err := global.DB.Model(&basic.FeedbackReply{}).
+	if err := global.DB.WithContext(ctx).Model(&basic.FeedbackReply{}).
 		Select("feedback_id, COUNT(*) AS count").
 		Where("feedback_id IN ?", feedbackIDs).
 		Group("feedback_id").
@@ -399,9 +401,9 @@ func batchCountReplies(feedbackIDs []uint) map[uint]int64 {
 }
 
 // countReplies 统计单条反馈的回复数
-func countReplies(feedbackID uint) int64 {
+func countReplies(ctx context.Context, feedbackID uint) int64 {
 	var total int64
-	if err := global.DB.Model(&basic.FeedbackReply{}).
+	if err := global.DB.WithContext(ctx).Model(&basic.FeedbackReply{}).
 		Where("feedback_id = ?", feedbackID).
 		Count(&total).Error; err != nil {
 		global.Log.Warn("统计反馈回复数失败", zap.Error(err), zap.Uint("feedbackID", feedbackID))
@@ -410,7 +412,7 @@ func countReplies(feedbackID uint) int64 {
 }
 
 // batchLoadUsers 批量查询反馈提交人信息，返回 userID -> User 的映射
-func batchLoadUsers(list []basic.Feedback) map[uint]basic.User {
+func batchLoadUsers(ctx context.Context, list []basic.Feedback) map[uint]basic.User {
 	ids := make([]uint, 0, len(list))
 	seen := make(map[uint]struct{}, len(list))
 	for _, item := range list {
@@ -420,18 +422,18 @@ func batchLoadUsers(list []basic.Feedback) map[uint]basic.User {
 		seen[item.UserID] = struct{}{}
 		ids = append(ids, item.UserID)
 	}
-	return batchLoadUserByIDs(ids)
+	return batchLoadUserByIDs(ctx, ids)
 }
 
 // batchLoadUserByIDs 按用户ID批量查询基础信息，查询失败时返回已查到的部分，不阻断主流程
-func batchLoadUserByIDs(ids []uint) map[uint]basic.User {
+func batchLoadUserByIDs(ctx context.Context, ids []uint) map[uint]basic.User {
 	result := make(map[uint]basic.User, len(ids))
 	if len(ids) == 0 {
 		return result
 	}
 
 	var users []basic.User
-	if err := global.DB.Select("id", "name", "avatar").Where("id IN ?", ids).Find(&users).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id IN ?", ids).Find(&users).Error; err != nil {
 		global.Log.Warn("批量查询用户信息失败", zap.Error(err))
 		return result
 	}
@@ -442,9 +444,9 @@ func batchLoadUserByIDs(ids []uint) map[uint]basic.User {
 }
 
 // loadUser 查询单个用户基础信息，失败时返回零值，不阻断反馈查询主流程
-func loadUser(userID uint) basic.User {
+func loadUser(ctx context.Context, userID uint) basic.User {
 	var user basic.User
-	if err := global.DB.Select("id", "name", "avatar").Where("id = ?", userID).First(&user).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id = ?", userID).First(&user).Error; err != nil {
 		global.Log.Warn("查询反馈提交人失败", zap.Error(err), zap.Uint("userID", userID))
 	}
 	return user
