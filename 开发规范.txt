@@ -16,3 +16,6 @@
 14、实体模型统一显式声明复数表名（如 func (User) TableName() string { return "users" }），禁止依赖 gorm 默认命名策略
 15、更新请求体统一使用 commons.StructToUpdateMap(req) 生成更新 map；更新请求体业务字段必须使用指针类型（*string/*int/*bool 等），以区分"未传"与"传空值"，ID 等定位字段保持值类型不参与更新
 16、jsonTag 为更新 map 的列名来源（StructToUpdateMap 内部将小驼峰转蛇形），请求体字段命名需与第 8 条保持一致
+17、sql执行附加上下文超时 global.DB.WithContext(ctx)
+18、删除sql统一使用想让 "删的是哪条" 完全由参数决定 → 用 `Delete(&模型)` + `Where`
+19、service层添加业务处理成功的info日志
