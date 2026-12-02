@@ -134,7 +134,7 @@ func (s *ConversationService) List(ctx context.Context, req request.Conversation
 	var users []basic.User
 	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").
 		Where("id IN ?", peerIDs).Find(&users).Error; err != nil {
-		global.Log.Warn("批量查询私信对端用户失败", zap.Error(err))
+		global.Log.Error("批量查询私信对端用户失败", zap.Error(err))
 	} else {
 		for _, u := range users {
 			peerMap[u.ID] = u
@@ -144,7 +144,7 @@ func (s *ConversationService) List(ctx context.Context, req request.Conversation
 	msgMap := make(map[uint]basic.IMMessage, len(lastIDs))
 	var msgs []basic.IMMessage
 	if err := global.DB.WithContext(ctx).Where("id IN ?", lastIDs).Find(&msgs).Error; err != nil {
-		global.Log.Warn("批量查询会话最后消息失败", zap.Error(err))
+		global.Log.Error("批量查询会话最后消息失败", zap.Error(err))
 	} else {
 		for _, m := range msgs {
 			msgMap[m.ID] = m
@@ -209,7 +209,7 @@ func (s *ConversationService) unlockIfMutual(ctx context.Context, conv *basic.Co
 	}
 	mutual, err := s.IsMutualFollow(ctx, conv.UserAID, conv.UserBID)
 	if err != nil {
-		global.Log.Warn("互关检测失败，按陌生会话处理", zap.Error(err))
+		global.Log.Error("互关检测失败，按陌生会话处理", zap.Error(err))
 		return false, nil
 	}
 	if !mutual {
@@ -243,7 +243,7 @@ func (s *ConversationService) IsMutualFollow(ctx context.Context, u1, u2 uint) (
 	mutual := count == 2
 	if mutual {
 		if err := redisx.Set(ctx, key, "1", 5*time.Minute); err != nil {
-			global.Log.Warn("写入互关缓存失败", zap.Error(err))
+			global.Log.Error("写入互关缓存失败", zap.Error(err))
 		}
 	}
 	return mutual, nil
@@ -292,7 +292,7 @@ func (s *ConversationService) BuildResp(ctx context.Context, conv *basic.Convers
 		var msg basic.IMMessage
 		if err := global.DB.WithContext(ctx).Where("id = ?", conv.LastMessageID).First(&msg).Error; err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				global.Log.Warn("查询会话最后消息失败", zap.Uint("message_id", conv.LastMessageID), zap.Error(err))
+				global.Log.Error("查询会话最后消息失败", zap.Uint("message_id", conv.LastMessageID), zap.Error(err))
 			}
 		} else {
 			last = &msg

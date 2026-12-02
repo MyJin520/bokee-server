@@ -335,7 +335,7 @@ func InitDefaultUserRoleCasbin(engine *gin.Engine) {
 	for _, rule := range defaultUserRoleRules {
 		path, method := rule[0], rule[1]
 		if _, ok := registered[path+"|"+method]; !ok {
-			global.Log.Warn("普通用户默认权限路由不存在，已跳过", zap.String("path", path), zap.String("method", method))
+			global.Log.Error("普通用户默认权限路由不存在，已跳过", zap.String("path", path), zap.String("method", method))
 			continue
 		}
 		desiredPolicies = append(desiredPolicies, []string{roleCodeStr, path, method})

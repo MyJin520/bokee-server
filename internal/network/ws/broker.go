@@ -50,7 +50,7 @@ func (b *Broker) Track(uid uint) {
 	defer cancel()
 	if err := b.ps.Subscribe(ctx, imx.UserChannel(uid)); err != nil {
 		// 订阅失败则回滚计数，后续新连接会再次尝试订阅
-		global.Log.Warn("Redis 订阅私信频道失败", zap.Uint("user_id", uid), zap.Error(err))
+		global.Log.Error("Redis 订阅私信频道失败", zap.Uint("user_id", uid), zap.Error(err))
 		b.refs[uid]--
 		if b.refs[uid] <= 0 {
 			delete(b.refs, uid)
@@ -71,7 +71,7 @@ func (b *Broker) Untrack(uid uint) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := b.ps.Unsubscribe(ctx, imx.UserChannel(uid)); err != nil {
-		global.Log.Warn("Redis 退订私信频道失败", zap.Uint("user_id", uid), zap.Error(err))
+		global.Log.Error("Redis 退订私信频道失败", zap.Uint("user_id", uid), zap.Error(err))
 	}
 }
 

@@ -16,7 +16,7 @@ func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tokenString, err := jwtx.ExtractBearerToken(c.GetHeader("Authorization"))
 		if err != nil {
-			global.Log.Warn("Authorization 头无效", zap.String("header", c.GetHeader("Authorization")), zap.Error(err))
+			global.Log.Error("Authorization 头无效", zap.String("header", c.GetHeader("Authorization")), zap.Error(err))
 			response.Fail(http.StatusUnauthorized, err.Error(), c)
 			c.Abort()
 			return
@@ -37,7 +37,7 @@ func AuthMiddleware() gin.HandlerFunc {
 			global.Log.Error("Redis 黑名单查询失败", zap.String("jti", claims.ID), zap.Error(err))
 			// 查询失败放行，不阻断请求
 		} else if blocked {
-			global.Log.Warn("Token 已被登出", zap.String("jti", claims.ID), zap.Uint("userID", claims.UserID))
+			global.Log.Error("Token 已被登出", zap.String("jti", claims.ID), zap.Uint("userID", claims.UserID))
 			response.Fail(http.StatusUnauthorized, "令牌已失效，请重新登录", c)
 			c.Abort()
 			return

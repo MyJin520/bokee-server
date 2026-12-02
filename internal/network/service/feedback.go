@@ -391,7 +391,7 @@ func batchCountReplies(ctx context.Context, feedbackIDs []uint) map[uint]int64 {
 		Where("feedback_id IN ?", feedbackIDs).
 		Group("feedback_id").
 		Scan(&rows).Error; err != nil {
-		global.Log.Warn("批量统计反馈回复数失败", zap.Error(err))
+		global.Log.Error("批量统计反馈回复数失败", zap.Error(err))
 		return result
 	}
 	for _, row := range rows {
@@ -406,7 +406,7 @@ func countReplies(ctx context.Context, feedbackID uint) int64 {
 	if err := global.DB.WithContext(ctx).Model(&basic.FeedbackReply{}).
 		Where("feedback_id = ?", feedbackID).
 		Count(&total).Error; err != nil {
-		global.Log.Warn("统计反馈回复数失败", zap.Error(err), zap.Uint("feedbackID", feedbackID))
+		global.Log.Error("统计反馈回复数失败", zap.Error(err), zap.Uint("feedbackID", feedbackID))
 	}
 	return total
 }
@@ -434,7 +434,7 @@ func batchLoadUserByIDs(ctx context.Context, ids []uint) map[uint]basic.User {
 
 	var users []basic.User
 	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id IN ?", ids).Find(&users).Error; err != nil {
-		global.Log.Warn("批量查询用户信息失败", zap.Error(err))
+		global.Log.Error("批量查询用户信息失败", zap.Error(err))
 		return result
 	}
 	for _, user := range users {
@@ -447,7 +447,7 @@ func batchLoadUserByIDs(ctx context.Context, ids []uint) map[uint]basic.User {
 func loadUser(ctx context.Context, userID uint) basic.User {
 	var user basic.User
 	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id = ?", userID).First(&user).Error; err != nil {
-		global.Log.Warn("查询反馈提交人失败", zap.Error(err), zap.Uint("userID", userID))
+		global.Log.Error("查询反馈提交人失败", zap.Error(err), zap.Uint("userID", userID))
 	}
 	return user
 }

@@ -120,7 +120,7 @@ func (s *UserActionService) clearMutualFollowCache(ctx context.Context, userId, 
 		return
 	}
 	if err := redisx.Delete(ctx, imx.MutualFollowKey(userId, targetId)); err != nil {
-		global.Log.Warn("清除互关缓存失败",
+		global.Log.Error("清除互关缓存失败",
 			zap.Uint("userId", userId),
 			zap.Uint("targetId", targetId),
 			zap.Error(err))

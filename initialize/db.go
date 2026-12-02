@@ -58,7 +58,7 @@ func initRolesAndUser() {
 	// 2. 首次启动（用户表为空）时创建超级管理员
 	var userCount int64
 	if err := global.DB.Model(&basic.User{}).Count(&userCount).Error; err != nil {
-		global.Log.Warn("检查用户表是否为空时出错", zap.Error(err))
+		global.Log.Error("检查用户表是否为空时出错", zap.Error(err))
 		return
 	}
 	if userCount == 0 {
@@ -84,7 +84,7 @@ func initRolesAndUser() {
 
 		global.Log.Info(fmt.Sprintf("✅ 初始化完成：已创建超级管理员账户（%s）并关联超级管理员角色", newUser.Name))
 		if randomPwd {
-			global.Log.Warn(fmt.Sprintf("⚠️ 未配置 default-admin-password，已自动生成随机密码: %s，请登录后立即修改", defaultPwd))
+			global.Log.Info(fmt.Sprintf("⚠️ 未配置 default-admin-password，已自动生成随机密码: %s，请登录后立即修改", defaultPwd))
 		}
 		return
 	}

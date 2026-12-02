@@ -206,7 +206,7 @@ func (h *Hub) checkOrigin(r *http.Request) bool {
 			}
 		}
 	}
-	global.Log.Warn("WebSocket Origin 被拒绝",
+	global.Log.Error("WebSocket Origin 被拒绝",
 		zap.String("origin", origin),
 		zap.String("host", r.Host),
 		zap.Strings("patterns", h.originPatterns))

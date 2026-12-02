@@ -528,7 +528,7 @@ func publish(ctx context.Context, uids []uint, event imx.Event, fields ...zap.Fi
 
 	if err := imx.Publish(pushCtx, uids, event); err != nil {
 		fields = append([]zap.Field{zap.String("event", event.Type)}, fields...)
-		global.Log.Warn("私信实时事件推送失败", fields...)
+		global.Log.Error("私信实时事件推送失败", fields...)
 	}
 }
 

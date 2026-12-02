@@ -16,7 +16,7 @@ func CasbinMiddleware() gin.HandlerFunc {
 		// 从 JWT 中间件注入的上下文中获取角色标识码列表
 		roleCodes, ok := GetRoleCodesFromContext(c)
 		if !ok || len(roleCodes) == 0 {
-			global.Log.Warn("Casbin 中间件：上下文中未找到角色标识码，拒绝访问")
+			global.Log.Error("Casbin 中间件：上下文中未找到角色标识码，拒绝访问")
 			response.Fail(http.StatusForbidden, "未认证或无任何角色", c)
 			c.Abort()
 			return
@@ -47,7 +47,7 @@ func CasbinMiddleware() gin.HandlerFunc {
 			}
 		}
 
-		global.Log.Warn("Casbin 拒绝访问",
+		global.Log.Error("Casbin 拒绝访问",
 			zap.Uints("roleCodes", roleCodes),
 			zap.String("obj", obj),
 			zap.String("act", act),

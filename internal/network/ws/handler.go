@@ -22,14 +22,14 @@ func HandleUpgrade(c *gin.Context) {
 
 	uid, err := consumeTicket(c.Request.Context(), c.Query("ticket"))
 	if err != nil {
-		global.Log.Warn("WebSocket 连接凭证无效", zap.Error(err))
+		global.Log.Error("WebSocket 连接凭证无效", zap.Error(err))
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": http.StatusUnauthorized, "msg": "连接凭证无效或已过期"})
 		return
 	}
 
 	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
-		global.Log.Warn("WebSocket 升级失败", zap.Uint("user_id", uid), zap.Error(err))
+		global.Log.Error("WebSocket 升级失败", zap.Uint("user_id", uid), zap.Error(err))
 		return
 	}
 	h.Serve(uid, conn)

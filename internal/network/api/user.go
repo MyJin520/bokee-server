@@ -62,7 +62,7 @@ func (u *UserApi) Logout(c *gin.Context) {
 	// 从请求头提取 token（Bearer）
 	tokenString, err := jwtx.ExtractBearerToken(c.GetHeader("Authorization"))
 	if err != nil {
-		global.Log.Warn("登出失败：认证令牌无效", zap.String("err", err.Error()))
+		global.Log.Error("登出失败：认证令牌无效", zap.String("err", err.Error()))
 		response.FailWithMessage(err.Error(), c)
 		return
 	}

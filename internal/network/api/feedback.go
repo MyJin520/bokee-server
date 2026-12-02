@@ -43,7 +43,7 @@ func requireSuperAdmin(c *gin.Context) bool {
 	if middleware.IsSuperAdmin(c) {
 		return true
 	}
-	global.Log.Warn("非超级管理员访问反馈管理接口", zap.String("path", c.Request.URL.Path))
+	global.Log.Error("非超级管理员访问反馈管理接口", zap.String("path", c.Request.URL.Path))
 	response.Fail(http.StatusForbidden, "无此操作权限", c)
 	return false
 }

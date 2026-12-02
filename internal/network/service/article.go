@@ -97,7 +97,7 @@ func (a *ArticleService) GetInfo(ctx context.Context, id uint) (*response.Articl
 	// 每次访问阅读量 +1（原子自增）
 	if err := global.DB.WithContext(ctx).Model(&basic.Article{}).Where("id = ?", id).
 		UpdateColumn("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
-		global.Log.Warn("文章阅读量自增失败", zap.Error(err), zap.Uint("articleID", id))
+		global.Log.Error("文章阅读量自增失败", zap.Error(err), zap.Uint("articleID", id))
 	}
 
 	var article basic.Article
@@ -114,7 +114,7 @@ func (a *ArticleService) GetInfo(ctx context.Context, id uint) (*response.Articl
 	var user basic.User
 	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").
 		Where("id = ?", article.UserID).First(&user).Error; err != nil {
-		global.Log.Warn("查询文章作者信息失败", zap.Error(err), zap.Uint("userID", article.UserID))
+		global.Log.Error("查询文章作者信息失败", zap.Error(err), zap.Uint("userID", article.UserID))
 	}
 
 	// 查询该文章的收藏数
