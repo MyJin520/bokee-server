@@ -25,5 +25,3 @@ file_directory/
 *.md
 *.txt
 *.log
-
-go.sum
