@@ -1,18 +1,106 @@
 package service
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
 	"bokee/global"
 	"bokee/internal/mods/basic"
 	"bokee/internal/mods/request"
 	"bokee/internal/mods/response"
-	"context"
-	"fmt"
-	"strings"
 
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 type ArticleCommentService struct{}
+
+// List 按顶级评论分页，返回每条顶级评论下未删除的回复。
+func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCommentListReq) ([]response.ArticleCommentThreadResp, int64, error) {
+	var article basic.Article
+	if err := global.DB.WithContext(ctx).Select("id").First(&article, req.ArticleID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, fmt.Errorf("文章不存在")
+		}
+		global.Log.Error("查询评论所属文章失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
+		return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+	}
+
+	query := global.DB.WithContext(ctx).Model(&basic.ArticleComment{}).
+		Where("article_id = ? AND root_id = 0", req.ArticleID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		global.Log.Error("统计顶级评论失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
+		return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+	}
+
+	var roots []basic.ArticleComment
+	if err := query.Order("id DESC").Offset(req.Offset()).Limit(req.PageSize).Find(&roots).Error; err != nil {
+		global.Log.Error("查询顶级评论失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
+		return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+	}
+	list := make([]response.ArticleCommentThreadResp, 0, len(roots))
+	if len(roots) == 0 {
+		return list, total, nil
+	}
+
+	rootIDs := make([]uint, 0, len(roots))
+	for _, root := range roots {
+		rootIDs = append(rootIDs, root.ID)
+	}
+	var replies []basic.ArticleComment
+	if err := global.DB.WithContext(ctx).Where("article_id = ? AND root_id IN ?", req.ArticleID, rootIDs).
+		Order("id ASC").Find(&replies).Error; err != nil {
+		global.Log.Error("查询评论回复失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
+		return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+	}
+
+	userIDs := make([]uint, 0, len(roots)+len(replies)*2)
+	seen := make(map[uint]struct{}, cap(userIDs))
+	addUser := func(id uint) {
+		if id == 0 {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		userIDs = append(userIDs, id)
+	}
+	for _, comment := range roots {
+		addUser(comment.UserID)
+	}
+	for _, comment := range replies {
+		addUser(comment.UserID)
+		addUser(comment.ReplyToUserID)
+	}
+	var users []basic.User
+	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+		global.Log.Error("查询评论用户信息失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
+		return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+	}
+	userMap := make(map[uint]basic.User, len(users))
+	for _, user := range users {
+		userMap[user.ID] = user
+	}
+
+	rootIndex := make(map[uint]int, len(roots))
+	for _, root := range roots {
+		rootIndex[root.ID] = len(list)
+		list = append(list, response.ArticleCommentThreadResp{
+			ArticleCommentItemResp: response.NewArticleCommentItemResp(root, userMap),
+			Replies:                make([]response.ArticleCommentItemResp, 0),
+		})
+	}
+	for _, reply := range replies {
+		if index, ok := rootIndex[reply.RootID]; ok {
+			list[index].Replies = append(list[index].Replies, response.NewArticleCommentItemResp(reply, userMap))
+		}
+	}
+	return list, total, nil
+}
 
 func (s *ArticleCommentService) Create(ctx context.Context, req request.CreateArticleCommentReq, userID uint) (*response.ArticleCommentCreateResp, error) {
 	if userID <= 0 {

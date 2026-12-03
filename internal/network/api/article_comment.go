@@ -45,5 +45,16 @@ func (a *ArticleCommentApi) Delete(c *gin.Context) {
 }
 
 func (a *ArticleCommentApi) List(c *gin.Context) {
-
+	var req request.ArticleCommentListReq
+	if err := routex.BindCheckStruct(c, &req); err != nil {
+		response.FailWithRequest(err.Error(), c)
+		return
+	}
+	req.Normalize()
+	list, total, err := articleCommentService.List(c.Request.Context(), req)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithPage(list, total, req.Page, req.PageSize, "评论列表获取成功", c)
 }

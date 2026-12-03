@@ -8,3 +8,9 @@ type CreateArticleCommentReq struct {
 	Images    []string `json:"images" label:"评论图片" validate:"omitempty,max=9"`
 	ParentID  uint     `json:"parentId" label:"父评论ID" validate:"omitempty"`
 }
+
+// ArticleCommentListReq 按文章分页查询顶级评论
+type ArticleCommentListReq struct {
+	ArticleID uint `json:"articleId" label:"文章ID" validate:"required"`
+	PageReq
+}
