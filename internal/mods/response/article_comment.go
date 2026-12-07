@@ -67,3 +67,12 @@ func NewArticleCommentItemResp(comment basic.ArticleComment, users map[uint]basi
 	}
 	return item
 }
+
+// LikeCountResp 点赞操作后的最新点赞数
+type LikeCountResp struct {
+	LikeCount int `json:"likeCount"`
+}
+
+func NewLikeCountResp(likeCount int) *LikeCountResp {
+	return &LikeCountResp{LikeCount: likeCount}
+}

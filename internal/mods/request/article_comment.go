@@ -14,3 +14,8 @@ type ArticleCommentListReq struct {
 	ArticleID uint `json:"articleId" label:"文章ID" validate:"required"`
 	PageReq
 }
+
+type ArticleCommentLikeReq struct {
+	Action    string `json:"action" label:"用户行为" validate:"required,oneof=like unlike"`
+	CommentID uint   `json:"commentId" label:"评论ID" validate:"required"`
+}

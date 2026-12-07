@@ -289,6 +289,7 @@ var defaultUserRoleRules = [][2]string{
 	// 文章评论模块
 	{"/pri/article_comment/create", "POST"},
 	{"/pri/article_comment/delete", "DELETE"},
+	{"/pri/article_comment/like", "POST"},
 	// 用户行为模块
 	{"/pri/user_action/create", "POST"},
 	{"/pri/user_action/delete", "DELETE"},

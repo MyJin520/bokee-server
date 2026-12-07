@@ -58,3 +58,18 @@ func (a *ArticleCommentApi) List(c *gin.Context) {
 	}
 	response.OkWithPage(list, total, req.Page, req.PageSize, "评论列表获取成功", c)
 }
+
+func (a *ArticleCommentApi) Like(c *gin.Context) {
+	var req request.ArticleCommentLikeReq
+	if err := routex.BindCheckStruct(c, &req); err != nil {
+		response.FailWithRequest(err.Error(), c)
+		return
+	}
+	userID, _ := middleware.GetUserIDFromContext(c)
+	count, err := articleCommentService.Like(c.Request.Context(), req, userID)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithDetailed(count, "操作成功", c)
+}

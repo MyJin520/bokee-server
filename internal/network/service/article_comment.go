@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bokee/pkg/redisx"
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"bokee/global"
@@ -191,4 +193,45 @@ func (s *ArticleCommentService) Delete(ctx context.Context, commentID, userID ui
 		zap.Uint("commentID", commentID), zap.Uint("userID", userID),
 		zap.Uint("rootID", comment.RootID), zap.Bool("isAdmin", isAdmin))
 	return nil
+}
+
+func (s *ArticleCommentService) Like(ctx context.Context, req request.ArticleCommentLikeReq, userID uint) (*response.LikeCountResp, error) {
+	if userID == 0 {
+		return nil, fmt.Errorf("请登录后重试")
+	}
+	// 评论计数key：点赞总数
+	countTmpKey := fmt.Sprintf("comment:like:count:%d", req.CommentID)
+	countKey := redisx.BuildKey(countTmpKey)
+	// 评论点赞用户key：点过赞的用户集合
+	userTmpKey := fmt.Sprintf("comment:like:users:%d", req.CommentID)
+	userKey := redisx.BuildKey(userTmpKey)
+
+	// 集合有变化才动计数：重复点赞、取消未点过的赞都是幂等的
+	var changed int64
+	var err error
+	if req.Action == "like" {
+		changed, err = redisx.SAdd(ctx, userKey, userID)
+		if err == nil && changed > 0 {
+			_, err = redisx.IncrBy(ctx, countKey, 1)
+		}
+	} else {
+		changed, err = redisx.SRem(ctx, userKey, userID)
+		if err == nil && changed > 0 {
+			_, err = redisx.IncrBy(ctx, countKey, -1)
+		}
+	}
+	if err != nil {
+		global.Log.Error("评论点赞失败", zap.Error(err), zap.Uint("commentID", req.CommentID),
+			zap.Uint("userID", userID), zap.String("action", req.Action))
+		return nil, fmt.Errorf("操作失败，请稍后重试")
+	}
+
+	// 回读最新点赞数，幂等分支（没改计数）也能拿到准确值
+	val, err := redisx.Get(ctx, countKey)
+	if err != nil {
+		global.Log.Error("读取评论点赞数失败", zap.Error(err), zap.Uint("commentID", req.CommentID))
+		return nil, fmt.Errorf("操作失败，请稍后重试")
+	}
+	count, _ := strconv.Atoi(val)
+	return response.NewLikeCountResp(count), nil
 }

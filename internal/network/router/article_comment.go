@@ -22,5 +22,6 @@ func InitArticleCommentRouter(publicGroup, privateGroup *gin.RouterGroup) {
 	{
 		articleCommentPrivate.POST("/create", "创建评论", articleCommentApi.Create)
 		articleCommentPrivate.DELETE("/delete", "删除评论", articleCommentApi.Delete)
+		articleCommentPrivate.POST("/like", "点赞评论", articleCommentApi.Like)
 	}
 }

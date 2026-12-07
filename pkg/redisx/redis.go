@@ -120,6 +120,33 @@ func Incr(ctx context.Context, key string) (int64, error) {
 	return n, nil
 }
 
+// IncrBy 对指定 Key 的数值加 n，n 为负数时为减
+func IncrBy(ctx context.Context, key string, n int64) (int64, error) {
+	val, err := getClient().IncrBy(ctx, key, n).Result()
+	if err != nil {
+		return 0, fmt.Errorf(ErrPrefix+"IncrBy failed: %w", err)
+	}
+	return val, nil
+}
+
+// SAdd 向指定 Set 添加成员，返回实际新增的数量（成员已存在时返回 0）
+func SAdd(ctx context.Context, key string, members ...interface{}) (int64, error) {
+	n, err := getClient().SAdd(ctx, key, members...).Result()
+	if err != nil {
+		return 0, fmt.Errorf(ErrPrefix+"SAdd failed: %w", err)
+	}
+	return n, nil
+}
+
+// SRem 从指定 Set 移除成员，返回实际移除的数量（成员不存在时返回 0）
+func SRem(ctx context.Context, key string, members ...interface{}) (int64, error) {
+	n, err := getClient().SRem(ctx, key, members...).Result()
+	if err != nil {
+		return 0, fmt.Errorf(ErrPrefix+"SRem failed: %w", err)
+	}
+	return n, nil
+}
+
 // EvalInt 执行 Lua 脚本并返回整型结果，用于需要「判断 + 计数 + 设过期」原子完成的场景（如限流）
 func EvalInt(ctx context.Context, script string, keys []string, args ...interface{}) (int64, error) {
 	n, err := getClient().Eval(ctx, script, keys, args...).Int64()
