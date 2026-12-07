@@ -15,5 +15,6 @@ func Init() {
 	initDb(global.Config)
 	initCasbin()
 	initRealtime()
+	RunJobs()
 	ginServerInit(global.Config.System)
 }

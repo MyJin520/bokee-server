@@ -1,8 +1,9 @@
 package service
 
 import (
-	"bokee/pkg/redisx"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"bokee/internal/mods/basic"
 	"bokee/internal/mods/request"
 	"bokee/internal/mods/response"
+	"bokee/pkg/commentlike"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -77,6 +79,37 @@ func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCom
 	for _, comment := range replies {
 		addUser(comment.UserID)
 		addUser(comment.ReplyToUserID)
+	}
+	allComments := make([]*basic.ArticleComment, 0, len(roots)+len(replies))
+	for i := range roots {
+		allComments = append(allComments, &roots[i])
+	}
+	for i := range replies {
+		allComments = append(allComments, &replies[i])
+	}
+	keys := make([]string, len(allComments))
+	for i, comment := range allComments {
+		keys[i] = commentlike.CountKey(comment.ID)
+	}
+	for start := 0; start < len(keys); start += 500 {
+		end := start + 500
+		if end > len(keys) {
+			end = len(keys)
+		}
+		values, err := global.Redis.MGet(ctx, keys[start:end]...).Result()
+		if err != nil {
+			return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+		}
+		for i, value := range values {
+			if value == nil {
+				continue
+			}
+			count, err := strconv.Atoi(value.(string))
+			if err != nil {
+				return nil, 0, fmt.Errorf("评论点赞缓存数据异常")
+			}
+			allComments[start+i].LikeCount = count
+		}
 	}
 	var users []basic.User
 	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
@@ -199,39 +232,22 @@ func (s *ArticleCommentService) Like(ctx context.Context, req request.ArticleCom
 	if userID == 0 {
 		return nil, fmt.Errorf("请登录后重试")
 	}
-	// 评论计数key：点赞总数
-	countTmpKey := fmt.Sprintf("comment:like:count:%d", req.CommentID)
-	countKey := redisx.BuildKey(countTmpKey)
-	// 评论点赞用户key：点过赞的用户集合
-	userTmpKey := fmt.Sprintf("comment:like:users:%d", req.CommentID)
-	userKey := redisx.BuildKey(userTmpKey)
-
-	// 集合有变化才动计数：重复点赞、取消未点过的赞都是幂等的
-	var changed int64
-	var err error
-	if req.Action == "like" {
-		changed, err = redisx.SAdd(ctx, userKey, userID)
-		if err == nil && changed > 0 {
-			_, err = redisx.IncrBy(ctx, countKey, 1)
+	var comment basic.ArticleComment
+	if err := global.DB.WithContext(ctx).Select("id").First(&comment, req.CommentID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("评论不存在")
 		}
-	} else {
-		changed, err = redisx.SRem(ctx, userKey, userID)
-		if err == nil && changed > 0 {
-			_, err = redisx.IncrBy(ctx, countKey, -1)
-		}
+		return nil, fmt.Errorf("操作失败，请稍后重试")
 	}
+	tokenBytes := make([]byte, 16)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return nil, fmt.Errorf("操作失败，请稍后重试")
+	}
+	count, err := commentlike.Change(ctx, req.CommentID, userID, req.Action, hex.EncodeToString(tokenBytes))
 	if err != nil {
 		global.Log.Error("评论点赞失败", zap.Error(err), zap.Uint("commentID", req.CommentID),
 			zap.Uint("userID", userID), zap.String("action", req.Action))
 		return nil, fmt.Errorf("操作失败，请稍后重试")
 	}
-
-	// 回读最新点赞数，幂等分支（没改计数）也能拿到准确值
-	val, err := redisx.Get(ctx, countKey)
-	if err != nil {
-		global.Log.Error("读取评论点赞数失败", zap.Error(err), zap.Uint("commentID", req.CommentID))
-		return nil, fmt.Errorf("操作失败，请稍后重试")
-	}
-	count, _ := strconv.Atoi(val)
-	return response.NewLikeCountResp(count), nil
+	return response.NewLikeCountResp(int(count)), nil
 }

@@ -1,0 +1,28 @@
+package initialize
+
+import (
+	"context"
+	"time"
+
+	"bokee/global"
+	"bokee/internal/job"
+
+	"go.uber.org/zap"
+)
+
+func RunJobs() {
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			count, err := job.RunSyncCommentLikes(ctx)
+			cancel()
+			if err != nil {
+				global.Log.Error("同步评论点赞数失败", zap.Error(err))
+			} else if count > 0 {
+				global.Log.Info("同步评论点赞数完成", zap.Int("count", count))
+			}
+		}
+	}()
+}

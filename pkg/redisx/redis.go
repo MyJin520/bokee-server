@@ -211,3 +211,69 @@ func IsTokenBlacklisted(ctx context.Context, tokenString string) (bool, error) {
 	}
 	return n > 0, nil
 }
+
+// ScanKeys 批量获取所有匹配的 Key（内部自动处理游标，直到遍历完成）
+func ScanKeys(ctx context.Context, pattern string) ([]string, error) {
+	client := getClient()
+	var allKeys []string
+	var cursor uint64
+	count := int64(100) // 每次 SCAN 建议获取的数量
+
+	for {
+		var keys []string
+		var err error
+
+		keys, cursor, err = client.Scan(ctx, cursor, pattern, count).Result()
+		if err != nil {
+			return nil, fmt.Errorf(ErrPrefix+"Scan failed: %w", err)
+		}
+
+		allKeys = append(allKeys, keys...)
+
+		// cursor 为 0 表示遍历结束
+		if cursor == 0 {
+			break
+		}
+	}
+
+	return allKeys, nil
+}
+
+// ScanKeyValues 批量获取所有匹配的 Key 及其对应的 String Value
+// 适用于获取类似 bokee:comment:like:count:* 这种 String 类型的缓存
+func ScanKeyValues(ctx context.Context, pattern string) (map[string]string, error) {
+	keys, err := ScanKeys(ctx, pattern)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(keys) == 0 {
+		return make(map[string]string), nil
+	}
+
+	client := getClient()
+	result := make(map[string]string, len(keys))
+
+	// 分批 MGet，防止 key 太多导致单次网络包过大或 Redis 阻塞
+	batchSize := 1000
+	for i := 0; i < len(keys); i += batchSize {
+		end := i + batchSize
+		if end > len(keys) {
+			end = len(keys)
+		}
+
+		vals, err := client.MGet(ctx, keys[i:end]...).Result()
+		if err != nil {
+			return nil, fmt.Errorf(ErrPrefix+"MGet failed in ScanKeyValues: %w", err)
+		}
+
+		for j, key := range keys[i:end] {
+			if vals[j] != nil {
+				// 将 interface{} 转换为 string
+				result[key] = fmt.Sprintf("%v", vals[j])
+			}
+		}
+	}
+
+	return result, nil
+}
