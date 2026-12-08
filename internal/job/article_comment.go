@@ -1,6 +1,7 @@
 package job
 
 import (
+	"bokee/internal/assistive/commentlike"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,7 +11,7 @@ import (
 	"time"
 
 	"bokee/global"
-	"bokee/pkg/commentlike"
+
 	"bokee/pkg/redisx"
 )
 

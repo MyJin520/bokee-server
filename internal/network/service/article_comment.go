@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bokee/internal/assistive/commentlike"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,7 +14,6 @@ import (
 	"bokee/internal/mods/basic"
 	"bokee/internal/mods/request"
 	"bokee/internal/mods/response"
-	"bokee/pkg/commentlike"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
