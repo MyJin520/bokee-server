@@ -7,6 +7,8 @@ import (
 
 	"bokee/global"
 	"bokee/pkg/redisx"
+
+	"github.com/redis/go-redis/v9"
 )
 
 const changeScript = `
@@ -51,6 +53,27 @@ func Change(ctx context.Context, id, userID uint, action, token string) (int64, 
 		return 0, fmt.Errorf("更新评论点赞缓存: %w", err)
 	}
 	return count, nil
+}
+
+// LikedByMany 批量判断 userID 是否点赞过给定的评论，返回 commentID -> 是否已点赞。
+func LikedByMany(ctx context.Context, userID uint, ids []uint) (map[uint]bool, error) {
+	result := make(map[uint]bool, len(ids))
+	if userID == 0 || len(ids) == 0 {
+		return result, nil
+	}
+
+	pipe := global.Redis.Pipeline()
+	cmds := make([]*redis.BoolCmd, 0, len(ids))
+	for _, id := range ids {
+		cmds = append(cmds, pipe.SIsMember(ctx, UsersKey(id), userID))
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, fmt.Errorf("批量查询评论点赞状态: %w", err)
+	}
+	for i, id := range ids {
+		result[id] = cmds[i].Val()
+	}
+	return result, nil
 }
 
 // Clear removes a committed snapshot only if no new write has arrived.

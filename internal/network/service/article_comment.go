@@ -22,7 +22,8 @@ import (
 type ArticleCommentService struct{}
 
 // List 按顶级评论分页，返回每条顶级评论下未删除的回复。
-func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCommentListReq) ([]response.ArticleCommentThreadResp, int64, error) {
+// userID 为当前登录用户（游客为 0），用于标记每条评论是否已被其点赞。
+func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCommentListReq, userID uint) ([]response.ArticleCommentThreadResp, int64, error) {
 	var article basic.Article
 	if err := global.DB.WithContext(ctx).Select("id").First(&article, req.ArticleID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -111,6 +112,18 @@ func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCom
 			allComments[start+i].LikeCount = count
 		}
 	}
+	likedMap := make(map[uint]bool, len(allComments))
+	if userID != 0 {
+		commentIDs := make([]uint, len(allComments))
+		for i, comment := range allComments {
+			commentIDs[i] = comment.ID
+		}
+		liked, err := commentlike.LikedByMany(ctx, userID, commentIDs)
+		if err != nil {
+			return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+		}
+		likedMap = liked
+	}
 	var users []basic.User
 	if err := global.DB.WithContext(ctx).Select("id", "name", "avatar").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
 		global.Log.Error("查询评论用户信息失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
@@ -125,13 +138,13 @@ func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCom
 	for _, root := range roots {
 		rootIndex[root.ID] = len(list)
 		list = append(list, response.ArticleCommentThreadResp{
-			ArticleCommentItemResp: response.NewArticleCommentItemResp(root, userMap),
+			ArticleCommentItemResp: response.NewArticleCommentItemResp(root, userMap, likedMap[root.ID]),
 			Replies:                make([]response.ArticleCommentItemResp, 0),
 		})
 	}
 	for _, reply := range replies {
 		if index, ok := rootIndex[reply.RootID]; ok {
-			list[index].Replies = append(list[index].Replies, response.NewArticleCommentItemResp(reply, userMap))
+			list[index].Replies = append(list[index].Replies, response.NewArticleCommentItemResp(reply, userMap, likedMap[reply.ID]))
 		}
 	}
 	return list, total, nil

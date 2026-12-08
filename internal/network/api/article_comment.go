@@ -51,7 +51,8 @@ func (a *ArticleCommentApi) List(c *gin.Context) {
 		return
 	}
 	req.Normalize()
-	list, total, err := articleCommentService.List(c.Request.Context(), req)
+	userID, _ := middleware.GetUserIDFromContext(c)
+	list, total, err := articleCommentService.List(c.Request.Context(), req, userID)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return

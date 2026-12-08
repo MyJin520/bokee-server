@@ -34,6 +34,7 @@ type ArticleCommentItemResp struct {
 	Content       string                  `json:"content"`
 	Images        []string                `json:"images"`
 	LikeCount     int                     `json:"likeCount"`
+	IsLiked       bool                    `json:"isLiked"`
 	User          ArticleCommentUserInfo  `json:"user"`
 	ReplyToUser   *ArticleCommentUserInfo `json:"replyToUser,omitempty"`
 	CreatedAt     time.Time               `json:"createdAt"`
@@ -44,7 +45,7 @@ type ArticleCommentThreadResp struct {
 	Replies []ArticleCommentItemResp `json:"replies"`
 }
 
-func NewArticleCommentItemResp(comment basic.ArticleComment, users map[uint]basic.User) ArticleCommentItemResp {
+func NewArticleCommentItemResp(comment basic.ArticleComment, users map[uint]basic.User, liked bool) ArticleCommentItemResp {
 	images := make([]string, 0, len(comment.Images))
 	images = append(images, comment.Images...)
 	user := users[comment.UserID]
@@ -58,6 +59,7 @@ func NewArticleCommentItemResp(comment basic.ArticleComment, users map[uint]basi
 		Content:       comment.Content,
 		Images:        images,
 		LikeCount:     comment.LikeCount,
+		IsLiked:       liked,
 		User:          ArticleCommentUserInfo{ID: comment.UserID, Name: user.Name, Avatar: user.Avatar},
 		CreatedAt:     comment.CreatedAt,
 	}

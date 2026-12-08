@@ -2,6 +2,7 @@ package router
 
 import (
 	"bokee/internal/network/api"
+	"bokee/internal/network/middleware"
 	"bokee/pkg/routex"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,7 @@ func InitArticleCommentRouter(publicGroup, privateGroup *gin.RouterGroup) {
 	const module = "文章评论模块"
 
 	articleCommentPublic := routex.NewGroup(module, publicGroup.Group("/article_comment"))
+	articleCommentPublic.Use(middleware.OptionalAuthMiddleware())
 	{
 		articleCommentPublic.POST("/list", "获取评论列表", articleCommentApi.List)
 	}

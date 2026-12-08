@@ -52,6 +52,35 @@ func AuthMiddleware() gin.HandlerFunc {
 	}
 }
 
+// OptionalAuthMiddleware 可选鉴权中间件：携带合法 token 时解析用户信息写入上下文，否则按游客放行。
+// 用于「列表类公开接口需要区分登录态」的场景，例如评论列表返回当前用户是否已点赞。
+func OptionalAuthMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tokenString, err := jwtx.ExtractBearerToken(c.GetHeader("Authorization"))
+		if err != nil {
+			c.Next()
+			return
+		}
+
+		claims, err := jwtx.ParseToken(tokenString)
+		if err != nil {
+			c.Next()
+			return
+		}
+
+		blocked, err := redisx.IsTokenBlacklisted(c.Request.Context(), tokenString)
+		if err == nil && blocked {
+			c.Next()
+			return
+		}
+
+		c.Set("userID", claims.UserID)
+		c.Set("userName", claims.UserName)
+		c.Set("roleCodes", claims.RoleCodes)
+		c.Next()
+	}
+}
+
 // GetUserIDFromContext 从上下文获取当前登录用户的 ID
 func GetUserIDFromContext(c *gin.Context) (uint, bool) {
 	userID, exists := c.Get("userID")
