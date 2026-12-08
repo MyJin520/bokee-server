@@ -1,4 +1,4 @@
-package job
+package jobs
 
 import (
 	"bokee/internal/assistive/commentlike"

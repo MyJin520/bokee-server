@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"bokee/global"
-	"bokee/internal/job"
+	"bokee/internal/jobs"
 
 	"go.uber.org/zap"
 )
@@ -16,7 +16,7 @@ func RunJobs() {
 		defer ticker.Stop()
 		for range ticker.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			count, err := job.RunSyncCommentLikes(ctx)
+			count, err := jobs.RunSyncCommentLikes(ctx)
 			cancel()
 			if err != nil {
 				global.Log.Error("同步评论点赞数失败", zap.Error(err))
