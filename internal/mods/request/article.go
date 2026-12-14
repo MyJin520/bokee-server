@@ -5,6 +5,7 @@ type CreateArticleRequest struct {
 	Content string `json:"content" label:"正文内容" validate:"required"`
 	Summary string `json:"summary" label:"文章摘要" validate:"omitempty,max=300"`
 	Cover   string `json:"cover" label:"封面图" validate:"omitempty,max=500"`
+	IsShow  *bool  `json:"isShow" label:"是否公开文章" validate:"required"`
 }
 
 type UpdateArticleRequest struct {
@@ -14,6 +15,7 @@ type UpdateArticleRequest struct {
 	Summary *string `json:"summary,omitempty" label:"文章摘要" validate:"omitempty,max=300"` // 文章摘要
 	Cover   *string `json:"cover,omitempty" label:"封面图" validate:"omitempty,max=500"`    // 封面图 URL
 	IsTop   *bool   `json:"isTop,omitempty"`                                             // 是否置顶
+	IsShow  *bool   `json:"isShow,omitempty" label:"是否公开"`                               // 是否公开
 }
 
 type ArticleQueryListReq struct {

@@ -286,6 +286,7 @@ var defaultUserRoleRules = [][2]string{
 	{"/pri/article/create", "POST"},
 	{"/pri/article/update", "PUT"},
 	{"/pri/article/delete", "DELETE"},
+	{"/pri/article/list_by_me", "POST"},
 	// 文章评论模块
 	{"/pri/article_comment/create", "POST"},
 	{"/pri/article_comment/delete", "DELETE"},

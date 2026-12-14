@@ -25,12 +25,17 @@ type ArticleCommentService struct{}
 // userID 为当前登录用户（游客为 0），用于标记每条评论是否已被其点赞。
 func (s *ArticleCommentService) List(ctx context.Context, req request.ArticleCommentListReq, userID uint) ([]response.ArticleCommentThreadResp, int64, error) {
 	var article basic.Article
-	if err := global.DB.WithContext(ctx).Select("id").First(&article, req.ArticleID).Error; err != nil {
+	if err := global.DB.WithContext(ctx).Select("id", "user_id", "is_show").First(&article, req.ArticleID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, 0, fmt.Errorf("文章不存在")
 		}
 		global.Log.Error("查询评论所属文章失败", zap.Error(err), zap.Uint("articleID", req.ArticleID))
 		return nil, 0, fmt.Errorf("查询评论列表失败，请稍后重试")
+	}
+
+	// 私密文章的评论仅作者本人可见（userID 为 0 表示游客）
+	if !article.IsShow && article.UserID != userID {
+		return nil, 0, fmt.Errorf("无权查看")
 	}
 
 	query := global.DB.WithContext(ctx).Model(&basic.ArticleComment{}).
@@ -164,6 +169,11 @@ func (s *ArticleCommentService) Create(ctx context.Context, req request.CreateAr
 	if err != nil {
 		global.Log.Error("发表评论失败：查询文章异常", zap.Error(err), zap.Uint("articleID", req.ArticleID))
 		return nil, fmt.Errorf("评论失败，请稍后重试")
+	}
+
+	// 私密文章仅作者本人可评论
+	if !article.IsShow && article.UserID != userID {
+		return nil, fmt.Errorf("无权查看")
 	}
 
 	// 推导回复节点

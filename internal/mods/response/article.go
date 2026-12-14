@@ -23,6 +23,7 @@ type ArticleInfoResp struct {
 	FavoriteCount int        `json:"favoriteCount"`
 	LikeCount     int        `json:"likeCount"`
 	IsTop         bool       `json:"isTop"`
+	IsShow        bool       `json:"isShow"`
 	UserID        uint       `json:"userId"`
 	Author        AuthorInfo `json:"author"`
 	CreatedAt     time.Time  `json:"createdAt"`
@@ -39,6 +40,7 @@ type ArticleListItemResp struct {
 	FavoriteCount int       `json:"favoriteCount"`
 	LikeCount     int       `json:"likeCount"`
 	IsTop         bool      `json:"isTop"`
+	IsShow        bool      `json:"isShow"`
 	UserID        uint      `json:"userId"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
@@ -53,6 +55,7 @@ func NewArticleInfoResp(article basic.Article, user basic.User) *ArticleInfoResp
 		Cover:     article.Cover,
 		ViewCount: article.ViewCount,
 		IsTop:     article.IsTop,
+		IsShow:    article.IsShow,
 		UserID:    article.UserID,
 		Author: AuthorInfo{
 			ID:     user.ID,
@@ -73,6 +76,7 @@ func NewArticleListItemResp(article basic.Article) *ArticleListItemResp {
 		Cover:     article.Cover,
 		ViewCount: article.ViewCount,
 		IsTop:     article.IsTop,
+		IsShow:    article.IsShow,
 		UserID:    article.UserID,
 		CreatedAt: article.CreatedAt,
 	}

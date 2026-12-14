@@ -65,7 +65,9 @@ func (a *ArticleApi) GetInfo(c *gin.Context) {
 		response.FailWithRequest(err.Error(), c)
 		return
 	}
-	article, err := articleService.GetInfo(c.Request.Context(), articleID)
+	// 公开接口也可能带着登录态，取到则传给 service 用于私密文章的作者校验
+	userId, _ := middleware.GetUserIDFromContext(c)
+	article, err := articleService.GetInfo(c.Request.Context(), articleID, userId)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
@@ -95,10 +97,28 @@ func (a *ArticleApi) List(c *gin.Context) {
 		response.FailWithRequest(err.Error(), c)
 		return
 	}
+	req.Normalize()
 	articleList, total, err := articleService.List(c.Request.Context(), req)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
 	response.OkWithPage(articleList, total, req.Page, req.PageSize, "文章列表获取成功", c)
+}
+
+func (a *ArticleApi) ListByMe(c *gin.Context) {
+	var req request.ArticleQueryListReq
+	if err := routex.BindCheckStruct(c, &req); err != nil {
+		response.FailWithRequest(err.Error(), c)
+		return
+	}
+	req.Normalize()
+	// id由登录用户获取
+	uid, _ := middleware.GetUserIDFromContext(c)
+	articleList, total, err := articleService.ListByMe(c.Request.Context(), req, uid)
+	if err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	response.OkWithPage(articleList, total, req.Page, req.PageSize, "我的私密文章列表获取成功", c)
 }

@@ -7,8 +7,8 @@ import (
 )
 
 type PageReq struct {
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
+	Page     int `json:"page" label:"页码" validate:"omitempty,min=1"`
+	PageSize int `json:"pageSize" label:"每页条数" validate:"omitempty,min=1,max=100"`
 }
 
 func (p *PageReq) Normalize() {

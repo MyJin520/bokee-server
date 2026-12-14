@@ -9,15 +9,17 @@ type Article struct {
 	Cover     string `gorm:"type:varchar(500);comment:封面图URL"`
 	ViewCount int    `gorm:"default:0;comment:阅读量"`
 	IsTop     bool   `gorm:"default:false;index;comment:是否置顶"`
+	IsShow    bool   `gorm:"default:true;comment:是否公开"`
 }
 
-func NewArticle(userID uint, title, content, summary, cover string) *Article {
+func NewArticle(userID uint, title, content, summary, cover string, isShow bool) *Article {
 	return &Article{
 		UserID:  userID,
 		Title:   title,
 		Content: content,
 		Summary: summary,
 		Cover:   cover,
+		IsShow:  isShow,
 	}
 }
 
