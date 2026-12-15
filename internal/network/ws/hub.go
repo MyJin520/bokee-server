@@ -138,6 +138,41 @@ func (h *Hub) shardFor(uid uint) *shard {
 	return &h.shards[uid%shardCount]
 }
 
+// KickUser 主动断开某用户在本机的全部实时连接（改密码后旧登录态需要立刻掉线时调用）
+// 先发送带自定义关闭码 4001 的关闭帧说明原因，再关闭底层连接；无连接时什么也不做。
+func KickUser(uid uint, reason string) {
+	h := defaultHub
+	if h == nil || uid == 0 {
+		return
+	}
+
+	sh := h.shardFor(uid)
+	sh.mu.RLock()
+	clients := make([]*client, 0, len(sh.conns[uid]))
+	for c := range sh.conns[uid] {
+		clients = append(clients, c)
+	}
+	sh.mu.RUnlock()
+
+	if len(clients) == 0 {
+		return
+	}
+
+	for _, c := range clients {
+		go func(c *client) {
+			// WriteControl 支持与其他写入并发调用，可安全打断 writeLoop
+			_ = c.conn.WriteControl(
+				websocket.CloseMessage,
+				websocket.FormatCloseMessage(4001, reason),
+				time.Now().Add(2*time.Second),
+			)
+			c.close()
+		}(c)
+	}
+
+	global.Log.Info("已主动断开用户实时连接", zap.Uint("uid", uid), zap.Int("count", len(clients)))
+}
+
 func (h *Hub) register(c *client) bool {
 	sh := h.shardFor(c.uid)
 	sh.mu.Lock()

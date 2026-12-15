@@ -7,6 +7,9 @@ import (
 	"bokee/pkg/redisx"
 	"go.uber.org/zap"
 	"net/http"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/gin-gonic/gin"
 )
@@ -31,13 +34,13 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// 检查 Redis 黑名单（token 是否已登出）
-		blocked, err := redisx.IsTokenBlacklisted(c.Request.Context(), tokenString)
+		// 检查 Redis 黑名单：单 Token 登出 + 用户级失效水位（改密码后旧会话立即作废）
+		blocked, err := redisx.IsTokenBlocked(c.Request.Context(), tokenString, claims.UserID, numericDatePtr(claims.IssuedAt))
 		if err != nil {
 			global.Log.Error("Redis 黑名单查询失败", zap.String("jti", claims.ID), zap.Error(err))
 			// 查询失败放行，不阻断请求
 		} else if blocked {
-			global.Log.Error("Token 已被登出", zap.String("jti", claims.ID), zap.Uint("userID", claims.UserID))
+			global.Log.Error("Token 已被拉黑", zap.String("jti", claims.ID), zap.Uint("userID", claims.UserID))
 			response.Fail(http.StatusUnauthorized, "令牌已失效，请重新登录", c)
 			c.Abort()
 			return
@@ -68,7 +71,7 @@ func OptionalAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		blocked, err := redisx.IsTokenBlacklisted(c.Request.Context(), tokenString)
+		blocked, err := redisx.IsTokenBlocked(c.Request.Context(), tokenString, claims.UserID, numericDatePtr(claims.IssuedAt))
 		if err == nil && blocked {
 			c.Next()
 			return
@@ -79,6 +82,15 @@ func OptionalAuthMiddleware() gin.HandlerFunc {
 		c.Set("roleCodes", claims.RoleCodes)
 		c.Next()
 	}
+}
+
+// numericDatePtr 把 JWT 的 NumericDate 转成 *time.Time，供黑名单校验使用（缺失时返回 nil）
+func numericDatePtr(n *jwt.NumericDate) *time.Time {
+	if n == nil {
+		return nil
+	}
+	t := n.Time
+	return &t
 }
 
 // GetUserIDFromContext 从上下文获取当前登录用户的 ID

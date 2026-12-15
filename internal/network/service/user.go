@@ -10,12 +10,14 @@ import (
 	"bokee/internal/mods/basic"
 	"bokee/internal/mods/request"
 	"bokee/internal/mods/response"
+	"bokee/internal/network/ws"
 	"bokee/pkg/cachex"
 	"bokee/pkg/commons"
 	"bokee/pkg/cryptox/hash"
 	"bokee/pkg/jwtx"
 	"bokee/pkg/limitx"
 	"bokee/pkg/redisx"
+	"bokee/pkg/timex"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -52,6 +54,16 @@ func hasRole(user basic.User, roleCode uint) bool {
 		}
 	}
 	return false
+}
+
+// tokenRevokeTTL 计算「令牌失效水位」在 Redis 中的保留时长：JWT 有效期 + 1 小时余量。
+// 水位过期时，即便最晚签发的旧 Token 也早已自然过期，无需求继续保留。
+func tokenRevokeTTL() time.Duration {
+	expire, err := timex.ParseDuration(global.Config.JWT.Expire)
+	if err != nil || expire <= 0 {
+		return 24 * time.Hour
+	}
+	return expire + time.Hour
 }
 
 // Create 用户注册：内置注册防刷（同一手机号/邮箱窗口内仅允许尝试一次），Redis 异常放行不影响注册
@@ -301,6 +313,20 @@ func (s *UserService) ForgetPassword(ctx context.Context, req request.ForgetPass
 	}
 
 	resetLimiter.Clear(ctx, operatorID)
+
+	// 密码已落库：立刻在 Redis 写下「令牌失效水位」，让该用户此前签发的所有 Token（含其他设备的登录态）立即作废。
+	// 单点失败只告警不回滚，避免密码改成功却给用户报错；极端情况下旧会话会保留到 Token 自然过期。
+	if err := redisx.InvalidateUserTokens(ctx, targetUserID, tokenRevokeTTL()); err != nil {
+		global.Log.Error("密码变更后吊销旧会话失败", zap.Error(err), zap.Uint("targetUserID", targetUserID))
+	} else {
+		global.Log.Info("密码变更已吊销该用户全部旧会话",
+			zap.Uint("operatorID", currentUserID),
+			zap.Uint("targetUserID", targetUserID),
+		)
+	}
+
+	// HTTP 侧靠失效水位拒绝旧 Token，长连接（私信 WebSocket）不在请求链路上，需要主动断开才会真正掉线
+	ws.KickUser(targetUserID, "密码已变更，请重新登录")
 	return nil
 }
 

@@ -212,6 +212,69 @@ func IsTokenBlacklisted(ctx context.Context, tokenString string) (bool, error) {
 	return n > 0, nil
 }
 
+// userTokenEpochKey 生成「用户级令牌失效水位」Key。
+// 与单 Token 黑名单不同，这里存的不是某一条 Token，而是「该用户此时间点之前签发的 Token 全部作废」，
+// 因此无需枚举对方设备上的 Token 也能一次性拉黑全部会话（改密码 / 强制下线场景）。
+func userTokenEpochKey(userID uint) string {
+	return BuildKey("token", "user_epoch", fmt.Sprintf("%d", userID))
+}
+
+// InvalidateUserTokens 让指定用户当前已签发的全部 Token 立即失效。
+// 实现方式：写入当前 Unix 秒作为失效水位，并保留到所有在途 Token 自然过期为止（ttl 取 JWT 有效期 + 余量）。
+func InvalidateUserTokens(ctx context.Context, userID uint, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = 24 * time.Hour
+	}
+	key := userTokenEpochKey(userID)
+	if err := getClient().Set(ctx, key, time.Now().Unix(), ttl).Err(); err != nil {
+		return fmt.Errorf(ErrPrefix+"InvalidateUserTokens failed: %w", err)
+	}
+	return nil
+}
+
+// UserTokenEpoch 读取用户的令牌失效水位（Unix 秒），未设置时返回 0
+func UserTokenEpoch(ctx context.Context, userID uint) (int64, error) {
+	epoch, err := getClient().Get(ctx, userTokenEpochKey(userID)).Int64()
+	if errors.Is(err, redis.Nil) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf(ErrPrefix+"UserTokenEpoch failed: %w", err)
+	}
+	return epoch, nil
+}
+
+// IsTokenBlocked 一次 round-trip 内完成两重校验：
+// 1) 单 Token 黑名单（登出）；2) 用户级失效水位（改密码 / 强制下线，签发时间早于水位即视为已拉黑）。
+// issuedAt 为 Token 的签发时间，缺失时按「早于任何水位」处理，即判为已失效。
+func IsTokenBlocked(ctx context.Context, tokenString string, userID uint, issuedAt *time.Time) (bool, error) {
+	client := getClient()
+	pipe := client.Pipeline()
+	blockedCmd := pipe.Exists(ctx, tokenBlacklistKey(tokenString))
+	epochCmd := pipe.Get(ctx, userTokenEpochKey(userID))
+	// Get 未命中会返回 redis.Nil，属于正常结果，不能当作失败
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+		return false, fmt.Errorf(ErrPrefix+"IsTokenBlocked failed: %w", err)
+	}
+
+	if blockedCmd.Val() > 0 {
+		return true, nil
+	}
+
+	epoch, err := epochCmd.Int64()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return false, nil
+		}
+		return false, fmt.Errorf(ErrPrefix+"IsTokenBlocked epoch failed: %w", err)
+	}
+
+	if issuedAt == nil {
+		return true, nil
+	}
+	return issuedAt.Unix() < epoch, nil
+}
+
 // ScanKeys 批量获取所有匹配的 Key（内部自动处理游标，直到遍历完成）
 func ScanKeys(ctx context.Context, pattern string) ([]string, error) {
 	client := getClient()
